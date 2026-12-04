@@ -1,10 +1,10 @@
 # Verifies that the checked-out Slang tree is the revision pinned by this
-# repository. The superproject gitlink is checked as well as the worktree so a
-# CI checkout cannot silently build a different Slang revision.
+# repository. Check the index gitlink used by git submodule update and the
+# worktree so both local and CI builds use the expected Slang revision.
 [CmdletBinding()]
 param(
-    [string]$ExpectedCommit = "ab5db6cf5c645a816894db670dacd322ec59d3ac",
-    [string]$ExpectedTag = "v2026.16.1"
+    [string]$ExpectedCommit = "2cce5d213fa58ffe76336bd99a29a209e4ad1843",
+    [string]$ExpectedTag = "v2026.23.1"
 )
 
 Set-StrictMode -Version Latest
@@ -52,12 +52,12 @@ if ($configuredUrl -ne "https://github.com/shader-slang/slang.git") {
     throw "Unexpected Slang submodule URL $configuredUrl"
 }
 
-$treeLine = Invoke-GitValue $repositoryRoot @("ls-tree", "HEAD", "--", $submoduleRelativePath)
+$treeLine = Invoke-GitValue $repositoryRoot @("ls-files", "--stage", "--", $submoduleRelativePath)
 $treeFields = $treeLine -split "\s+", 4
-if ($treeFields.Count -lt 3 -or $treeFields[1] -ne "commit") {
-    throw "HEAD does not contain a gitlink for $submoduleRelativePath"
+if ($treeFields.Count -ne 4 -or $treeFields[0] -ne "160000" -or $treeFields[2] -ne "0") {
+    throw "The Git index does not contain a resolved gitlink for $submoduleRelativePath"
 }
-$gitlinkCommit = $treeFields[2].ToLowerInvariant()
+$gitlinkCommit = $treeFields[1].ToLowerInvariant()
 $actualCommit = (Invoke-GitValue $submodulePath @("rev-parse", "HEAD")).ToLowerInvariant()
 $expectedCommit = $ExpectedCommit.ToLowerInvariant()
 

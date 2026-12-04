@@ -40,6 +40,29 @@ void compute_main(uint3 dispatchThreadId : SV_DispatchThreadID)
 "#;
 
 #[test]
+fn hlsl_path_selects_hlsl_dialect() -> Result<(), Box<dyn std::error::Error>> {
+    const HLSL_SOURCE: &[u8] = br#"
+bool has_value(bool value)
+{
+    if (bool selected = value)
+        return selected;
+    return false;
+}
+"#;
+
+    let global = GlobalSession::new()?;
+    let session = global.create_session(&SessionDesc::new())?;
+    session.load_module_from_source("hlsl_dialect", "dialect.hlsl", HLSL_SOURCE)?;
+    assert!(
+        session
+            .load_module_from_source("slang_dialect", "dialect.slang", HLSL_SOURCE)
+            .is_err(),
+        "a declaration in an if condition should require the HLSL dialect"
+    );
+    Ok(())
+}
+
+#[test]
 fn safe_wrapper_follows_slang_component_flow() -> Result<(), Box<dyn std::error::Error>> {
     let global = GlobalSession::new()?;
     let hlsl_profile = global.find_profile("sm_6_0").expect("missing HLSL profile");

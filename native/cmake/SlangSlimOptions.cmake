@@ -8,7 +8,7 @@ function(slang_slim_configure_slang)
     set(SLANG_SLANG_LLVM_FLAVOR DISABLE CACHE STRING "LLVM targets are outside slang-slim scope" FORCE)
 
     set(SLANG_EMBED_CORE_MODULE ON CACHE BOOL "Embed Slang's core module" FORCE)
-    set(SLANG_EMBED_CORE_MODULE_SOURCE ON CACHE BOOL "Embed Slang's core module source" FORCE)
+    set(SLANG_EMBED_CORE_MODULE_SOURCE OFF CACHE BOOL "Omit embedded core module source text when the precompiled core module is bundled" FORCE)
     set(SLANG_STANDARD_MODULE_DEVELOP_BUILD OFF CACHE BOOL "Use release standard modules" FORCE)
 
     # The release profile keeps Slang's core frontend, source emitters, direct
@@ -28,6 +28,7 @@ function(slang_slim_configure_slang)
     set(SLANG_ENABLE_SLANG_PROXY OFF CACHE BOOL "The legacy Slang proxy is not distributed" FORCE)
     set(SLANG_ENABLE_TESTS OFF CACHE BOOL "Upstream tests are not part of production builds" FORCE)
     set(SLANG_ENABLE_EXAMPLES OFF CACHE BOOL "Upstream examples are not part of production builds" FORCE)
+    set(SLANG_ENABLE_RECORD_REPLAY OFF CACHE BOOL "Slang's API record/replay layer is not bundled" FORCE)
     set(SLANG_ENABLE_REPLAYER OFF CACHE BOOL "The replay tool is outside slang-slim scope" FORCE)
 
     set(SLANG_ENABLE_CUDA OFF CACHE BOOL "CUDA is outside slang-slim scope" FORCE)

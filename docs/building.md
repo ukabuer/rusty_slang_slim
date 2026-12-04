@@ -10,7 +10,7 @@ GitHub Releases. Cargo consumers do not compile Slang.
 | Windows host and target | Visual Studio 2022, MSVC x64, dynamic MSVC runtime (`/MD`) |
 | Android target | NDK r27d (`27.3.13750724`), `arm64-v8a`, API 29, static libc++ and libc++abi |
 | CMake | 3.25 or newer |
-| Slang | Git submodule tag `v2026.16.1` |
+| Slang | Git submodule tag `v2026.23.1` |
 
 NDK r27d is the current Android LTS toolchain. The NDK version does not set the
 minimum device OS: the Android preset separately fixes `ANDROID_PLATFORM` to

@@ -1,4 +1,4 @@
-# slang-slim v0.1 design
+# slang-slim design
 
 ## Goals
 
@@ -9,35 +9,31 @@ parser or a fixed target/stage allow-list on the bridge.
 
 Consumer builds must not require CMake, a C++ compiler, bindgen, the Android NDK, or the Slang source tree. Prebuilt native artifacts are downloaded from GitHub Releases and verified before linking.
 
-## v0.1 distribution and validation matrix
+## Distribution and validation matrix
 
 | Compiler host | Rust target | Outputs |
 | --- | --- | --- |
 | Windows x64 | `x86_64-pc-windows-msvc` | HLSL SM 6.0 source, SPIR-V 1.3, MSL 2.3 source |
 | Android ARM64 | `aarch64-linux-android` | SPIR-V 1.3 |
 
-Android uses `minSdk` 29. Android x86_64 emulator support is outside v0.1.
+Android uses `minSdk` 29. The Android release targets ARM64.
 
-SPIR-V 1.3 output is validated against the Vulkan 1.1 environment. These rows
-describe the artifacts published and exercised by v0.1. They are not a claim
-that the native compiler rejects every other Slang target or profile; see
-[the capability audit](capability-audit.md).
+SPIR-V 1.3 output is validated against the Vulkan 1.1 environment. The
+[capability audit](capability-audit.md) describes additional options accepted
+by the native compiler.
 
 ## Source and program model
 
-- `load_module_from_source` delegates to Slang's
-  `loadModuleFromSource`. Slang parses the source as its `Slang` language by
-  default and selects GLSL compatibility for an apparent `.glsl` path; the
-  current bridge has no explicit source-language selector.
-- The v0.1 examples and compatibility promise use HLSL-compatible source, but
-  the bridge does not enforce a strict-HLSL input policy.
-- The raw ABI and safe core wrapper forward all Slang stage values. Vertex,
-  fragment, and compute are the only stages covered by the v0.1 tests and
-  release promise.
+- `load_module_from_source` delegates to Slang's `loadModuleFromSource`.
+  By default Slang chooses the dialect from the supplied path: `.hlsl` selects
+  HLSL, `.glsl` selects GLSL, and `.slang` selects Slang. Without a recognized
+  extension, Slang is the default dialect.
+- The raw ABI and safe core wrapper forward all Slang stage values. Release
+  tests cover vertex, fragment, and compute.
 - A translation unit may contain multiple explicitly named entry points.
 - One compilation request may compose multiple entry points.
 - Target formats and profiles are supplied through Slang-shaped descriptors;
-  the current Windows example generates all three v0.1 targets from one shared
+  the Windows example generates all three release targets from one shared
   component graph when target-specific preprocessing is not required.
 - Output code is addressed by `(target, entry_point)`.
 
@@ -168,7 +164,7 @@ Release build; consumers do not need to know that internal archive layout.
 
 Slang is included as a recursive git submodule pinned to a stable release commit. A git submodule records an exact commit; it does not automatically follow the latest tag. Upgrades are explicit, reviewed changes that update the submodule pointer and rebuild all release assets.
 
-The initial pin is Slang `v2026.16.1`.
+The current pin is Slang `v2026.23.1`.
 
 ## Distribution
 

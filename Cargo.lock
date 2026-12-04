@@ -13,14 +13,14 @@ dependencies = [
 
 [[package]]
 name = "slang-slim"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "slang-slim-sys",
 ]
 
 [[package]]
 name = "slang-slim-sys"
-version = "0.1.2"
+version = "0.2.0"
 dependencies = [
  "flate2",
 ]

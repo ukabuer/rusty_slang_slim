@@ -1,8 +1,8 @@
 # Capability audit
 
-This document records the difference between the v0.1 release contract, the
+This document records the difference between the release contract, the
 capabilities compiled into the native artifact, and the API surface currently
-bridged by `slang-slim`. It is an audit of the pinned Slang `v2026.16.1`
+bridged by `slang-slim`. It is an audit of the pinned Slang `v2026.23.1`
 source tree, not a promise that every upstream target is supported by every
 host platform.
 
@@ -32,36 +32,26 @@ The real reductions are in two different places:
 The distinction matters: a target can be present in the upstream enum and in
 the bridge while its backend is unavailable in this native build, while a
 target can also be usable by the compiler even though it is not listed in the
-v0.1 release table.
+release table.
 
 ## Input language behavior
 
 `Session::loadModuleFromSource` is the only source-loading operation currently
-bridged. In the pinned Slang implementation,
-`Linkage::loadSourceModuleImpl` initializes a translation unit as
-`SourceLanguage::Slang`. A path whose apparent extension is `.glsl` selects
-Slang's GLSL compatibility mode. The project does not inspect the extension to
-reject other source files, and it does not implement a strict-HLSL parser.
+bridged. Slang selects the input dialect from the supplied path by default.
+Use `.hlsl` or `.fx` for HLSL, `.slang` for Slang, and `.glsl` for GLSL.
+An unrecognized extension defaults to Slang. An explicit session language
+compiler option takes precedence over the path.
 
-Consequently:
-
-- Slang source (`.slang`, or source passed with another non-GLSL path) is the
-  natural input for the current API.
-- HLSL-compatible source works, which is why the fixtures use `.hlsl`, but it
-  is parsed by Slang's frontend rather than by a separately selected HLSL
-  frontend.
-- GLSL parser/compatibility code remains in the compiler. A `.glsl` path can
-  select it, although GLSL-to-SPIR-V and SPIR-V assembly conversions may need
-  the optional `slang-glslang`/SPIR-V downstream module that this build does
-  not bundle.
-- The bridge has no source-language selector and does not expose upstream
-  `loadModule`, `loadModuleFromSourceString`, or `loadModuleFromIRBlob`.
-  Therefore the presence of `SlangSourceLanguage` values in upstream
-  `slang.h` does not mean that all of those input forms are available through
-  this crate.
+GLSL-to-SPIR-V and SPIR-V assembly conversions may need the optional
+`slang-glslang`/SPIR-V downstream module. The bridge exposes source loading
+from a blob. The upstream `loadModule`, `loadModuleFromSourceString`, and
+`loadModuleFromIRBlob` operations are outside that API.
 
 `allowGLSLSyntax` and the global `enableGLSL` fields are passed through as
-Slang session fields; they are not an HLSL-only capability switch.
+Slang session fields; they are not an HLSL-only capability switch. However,
+because `SLANG_EMBED_CORE_MODULE_SOURCE=OFF` omits the embedded builtin-module
+source text and `slang-glsl-module` is not bundled, `enableGLSL=true` does not
+compile a built-in GLSL module from embedded source in this static build.
 
 ## Output and profile behavior
 
@@ -72,18 +62,18 @@ The pinned profile table contains the following relevant families:
 
 | Target | Profiles present in the pinned Slang source | Native-build status |
 | --- | --- | --- |
-| `SLANG_HLSL` | `sm_4_0`, `sm_4_1`, `sm_5_0`, `sm_5_1`, `sm_6_0` and `sm_6_1` through `sm_6_10` aliases; stage-specific DX profiles also exist | Native HLSL source emitter is compiled. The v0.1 tests only cover `sm_6_0`. |
-| `SLANG_SPIRV` | `spirv_1_0` through `spirv_1_6` | The default target flags request Slang's direct SPIR-V emitter, which is compiled into the artifact. The v0.1 probe validates only 1.3. |
+| `SLANG_HLSL` | `sm_4_0`, `sm_4_1`, `sm_5_0`, `sm_5_1`, `sm_6_0` and `sm_6_1` through `sm_6_10` aliases; stage-specific DX profiles also exist | Native HLSL source emitter is compiled. Release tests cover `sm_6_0`. |
+| `SLANG_SPIRV` | `spirv_1_0` through `spirv_1_6` | The default target flags request Slang's direct SPIR-V emitter. Release tests cover `spirv_1_3`. |
 | `SLANG_METAL` | `metallib_2_3`, `metallib_2_4` | Native MSL source emitter is compiled. `SLANG_METAL_LIB` is a separate MetalC downstream path and is not bundled. |
 | `SLANG_GLSL` | `glsl_150` through `glsl_460`, including stage profiles | Native GLSL source emitter is compiled. The external glslang wrapper is not part of the release artifact. |
 | `SLANG_DXBC` | DX/SM profiles above | On Windows the upstream FXC adapter is compiled and dynamically looks for `d3dcompiler_47`; that system dependency is not packaged or covered by the release tests. |
-| `SLANG_WGSL` | No WGSL profile family is defined in the pinned profile table | The native source-code path exists, but WGSL profiles and WGSL-to-SPIR-V via Tint are outside the v0.1 contract. |
+| `SLANG_WGSL` | No WGSL profile family is defined in the pinned profile table | The native source-code path exists. WGSL profiles and WGSL-to-SPIR-V via Tint are outside the release contract. |
 | `SLANG_DXIL`, `SLANG_PTX`, host/LLVM/object targets | Upstream enum values exist | These require disabled or external downstream components in this build; see the build cuts below. |
 
 `SLANG_SPIRV_ASM` is not equivalent to direct SPIR-V. Slang first produces a
 SPIR-V module and then disassembles it through a downstream SPIR-V tool. Since
 the artifact omits `slang-glslang` and bundled SPIR-V tools, that conversion is
-not a supported v0.1 capability even though the enum is present.
+outside the release contract.
 
 The upstream `checkCompileTargetSupport` query is also not a complete
 compile-capability query for this profile. Its SPIR-V branch checks the
@@ -119,6 +109,8 @@ but disables these parts of the upstream distribution:
 | `SLANG_ENABLE_SLANG_GLSLANG=OFF` | No `slang-glslang` runtime module and no bundled glslang/SPIR-V Tools downstream path. This does not remove Slang's native GLSL parser or source emitter. |
 | `SLANG_EXCLUDE_DAWN=ON`, `SLANG_EXCLUDE_TINT=ON` | No Dawn/Tint WebGPU downstream path. |
 | `SLANG_ENABLE_GFX=OFF`, `SLANG_ENABLE_SLANG_RHI=OFF` | No rendering API/RHI integration. Shader source compilation and reflection are independent of those targets. |
+| `SLANG_EMBED_CORE_MODULE_SOURCE=OFF` | Omits the embedded core/GLSL/HLSL/autodiff source text while keeping the precompiled embedded core module (`SLANG_EMBED_CORE_MODULE=ON`). Runtime `compileCoreModule` and embedded-source GLSL builtin compilation are unavailable. |
+| `SLANG_ENABLE_RECORD_REPLAY=OFF` | Excludes the API recording and replay implementation from the compiler library. |
 | `SLANG_ENABLE_SLANGC/D/I/RT/PROXY=OFF`, tests/examples/replayer off | Command-line tools, interpreter/runtime, compatibility proxy, and upstream test/example executables are not shipped. |
 
 These settings reduce dependencies and distributed targets; they do not
@@ -159,7 +151,7 @@ not target-language restrictions.
 `slang-slim-sys/build.rs` currently distributes only
 `x86_64-pc-windows-msvc` and `aarch64-linux-android` (API 29) archives. The
 Android package and example select SPIR-V only, while the Windows example
-selects the three v0.1 targets. Those are artifact and validation choices. A
+selects the three release targets. Those are artifact and validation choices. A
 different target/profile can be requested from the raw descriptors when the
 selected native artifact contains the required backend and any required host
 downstream compiler is available.
@@ -167,7 +159,7 @@ downstream compiler is available.
 ## Direction recommended by this audit
 
 The project should describe itself as a **capability-trimmed Slang runtime
-binding with a small, tested v0.1 distribution profile**, rather than as a
+binding with a small, tested distribution profile**, rather than as a
 strict-HLSL compiler. The next changes should:
 
 1. Keep the raw C ABI and core safe wrapper generic over Slang targets, profiles,
@@ -181,6 +173,6 @@ strict-HLSL compiler. The next changes should:
    configuration and capability queries, the remaining reflection methods, and
    `ISlangFileSystemExt`.
 
-Until those probes and bridge additions land, the v0.1 table remains the only
+Until those probes and bridge additions land, the release table remains the only
 cross-platform compatibility promise, while the generic behavior described
 above is the actual current code path.

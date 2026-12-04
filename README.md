@@ -18,6 +18,10 @@ a hard compiler allow-list. See the [capability audit](docs/capability-audit.md)
 for the difference between the tested release profile and the underlying Slang
 build.
 
+Use a `.hlsl` path to compile HLSL input through `load_module_from_source`.
+Slang selects the HLSL dialect for that extension. Use a `.slang` path for
+Slang source.
+
 ## Installation
 
 ```console
