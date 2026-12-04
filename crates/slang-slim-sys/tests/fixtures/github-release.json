@@ -1,0 +1,22 @@
+{
+  "tag_name": "v0.1.2",
+  "name": "v0.1.2",
+  "draft": false,
+  "prerelease": false,
+  "assets": [
+    {
+      "name": "slang-slim-native-v0.1.2-aarch64-linux-android.zip",
+      "digest": "sha256:0d26891c57c4071e0fb4c9c615f586ae0d3f03886e29a77da1d63eecbff3fe69",
+      "size": 18056659,
+      "content_type": "application/zip",
+      "browser_download_url": "https://github.com/ukabuer/rusty_slang_slim/releases/download/v0.1.2/slang-slim-native-v0.1.2-aarch64-linux-android.zip"
+    },
+    {
+      "name": "slang-slim-native-v0.1.2-x86_64-pc-windows-msvc.zip",
+      "digest": "sha256:0d8337cc2ae9a36e7c2ed006e60029b1714296e43a2e7bcb0a538a95f5e239a8",
+      "size": 27809050,
+      "content_type": "application/zip",
+      "browser_download_url": "https://github.com/ukabuer/rusty_slang_slim/releases/download/v0.1.2/slang-slim-native-v0.1.2-x86_64-pc-windows-msvc.zip"
+    }
+  ]
+}

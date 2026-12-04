@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "package": "slang-slim-native",
+  "version": "0.1.2",
+  "abi_version": 1,
+  "target": "x86_64-pc-windows-msvc",
+  "slang_commit": "ab5db6cf5c645a816894db670dacd322ec59d3ac",
+  "link": {
+    "kind": "static",
+    "search_path": "lib",
+    "libraries": [
+      {
+        "name": "slang-slim",
+        "path": "lib/slang-slim.lib"
+      }
+    ],
+    "runtime_libraries": [],
+    "system_libraries": [
+      "kernel32",
+      "user32",
+      "gdi32",
+      "winspool",
+      "shell32",
+      "ole32",
+      "oleaut32",
+      "uuid",
+      "comdlg32",
+      "advapi32"
+    ],
+    "arguments": []
+  },
+  "files": [
+    {
+      "path": "include/slang_c_api.h",
+      "size": 27053,
+      "sha256": "fe2346175d61e1a23bd24540d0de069087efd8d0c1f3f3e9228bd6e49377df5c"
+    },
+    {
+      "path": "lib/slang-slim.lib",
+      "size": 122091374,
+      "sha256": "617e93c8cba8fe88491063a43c7dd41eab9dc8e46cd5bbf8f66f95d43311253c"
+    }
+  ],
+  "binary_source_version": "0.1.1"
+}

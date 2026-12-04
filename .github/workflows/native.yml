@@ -58,7 +58,7 @@ jobs:
         with:
           fetch-depth: 0
 
-      - uses: dtolnay/rust-toolchain@1.85.0
+      - uses: dtolnay/rust-toolchain@1.89.0
 
       - name: Plan native reuse
         id: plan
@@ -94,7 +94,7 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.85.0
+        uses: dtolnay/rust-toolchain@1.89.0
         with:
           components: rustfmt
 
@@ -106,6 +106,9 @@ jobs:
 
       - name: Check workspace without native assets
         run: cargo check --workspace --all-targets --no-default-features --locked
+
+      - name: Test workspace without native assets
+        run: cargo test --workspace --no-default-features --locked
 
   native-windows:
     needs: plan
@@ -126,7 +129,7 @@ jobs:
           key: native-${{ needs.plan.outputs.native_version }}-x86_64-pc-windows-msvc-${{ needs.plan.outputs.native_source_key }}${{ needs.plan.outputs.native_action == 'repackage' && format('-from-{0}-{1}', needs.plan.outputs.source_version, hashFiles('scripts/repackage-native.py', 'scripts/native_archive.py')) || '' }}
 
       - name: Install Rust
-        uses: dtolnay/rust-toolchain@1.85.0
+        uses: dtolnay/rust-toolchain@1.89.0
 
       - name: Set up Python for native archive tools
         uses: actions/setup-python@v6
@@ -225,7 +228,7 @@ jobs:
           key: native-${{ needs.plan.outputs.native_version }}-aarch64-linux-android-${{ needs.plan.outputs.native_source_key }}${{ needs.plan.outputs.native_action == 'repackage' && format('-from-{0}-{1}', needs.plan.outputs.source_version, hashFiles('scripts/repackage-native.py', 'scripts/native_archive.py')) || '' }}
 
       - name: Install Rust and Android target
-        uses: dtolnay/rust-toolchain@1.85.0
+        uses: dtolnay/rust-toolchain@1.89.0
         with:
           targets: aarch64-linux-android
 

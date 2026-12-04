@@ -1,14 +1,22 @@
-use fs2::FileExt;
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
+#[path = "build_support/json.rs"]
+mod json;
+#[path = "build_support/manifest.rs"]
+mod manifest;
+#[path = "build_support/sha256.rs"]
+mod sha256;
+#[path = "build_support/zip.rs"]
+mod zip;
+
+use manifest::{GitHubRelease, NativeManifest};
+use sha256::Sha256;
 use std::collections::HashSet;
 use std::env;
 use std::error::Error;
 use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, BufReader, Read, Write};
+use std::io::{BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Output};
 
 const MANIFEST_SCHEMA_VERSION: u32 = 1;
 const ABI_VERSION: u32 = 1;
@@ -31,51 +39,6 @@ const ENV_ANDROID_NDK_ROOT: &str = "ANDROID_NDK_ROOT";
 const NATIVE_ARCHIVE_PREFIX: &str = "slang-slim-native-v";
 
 type BuildResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
-
-#[derive(Debug, Deserialize)]
-struct NativeManifest {
-    schema_version: u32,
-    package: String,
-    version: String,
-    abi_version: u32,
-    target: String,
-    link: LinkManifest,
-    files: Vec<FileManifest>,
-}
-
-#[derive(Debug, Deserialize)]
-struct LinkManifest {
-    kind: String,
-    search_path: String,
-    libraries: Vec<LibraryManifest>,
-    runtime_libraries: Vec<String>,
-    system_libraries: Vec<String>,
-    arguments: Vec<String>,
-}
-
-#[derive(Debug, Deserialize)]
-struct LibraryManifest {
-    name: String,
-    path: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct FileManifest {
-    path: String,
-    size: u64,
-    sha256: String,
-}
-
-#[derive(Debug, Deserialize)]
-struct GitHubRelease {
-    assets: Vec<GitHubReleaseAsset>,
-}
-
-#[derive(Debug, Deserialize)]
-struct GitHubReleaseAsset {
-    name: String,
-    digest: Option<String>,
-}
 
 #[derive(Clone, Copy)]
 struct LocalLibrary {
@@ -164,8 +127,16 @@ const ANDROID_SYSTEM_LIBRARIES: &[&str] = &["dl", "atomic", "m"];
 const ANDROID_LINK_ARGUMENTS: &[&str] = &["-pthread"];
 
 fn main() {
-    println!("cargo::rerun-if-changed=build.rs");
-    println!("cargo::rerun-if-changed=../../native/include/slang_c_api.h");
+    for file in [
+        "build.rs",
+        "build_support/json.rs",
+        "build_support/manifest.rs",
+        "build_support/sha256.rs",
+        "build_support/zip.rs",
+        "../../native/include/slang_c_api.h",
+    ] {
+        println!("cargo::rerun-if-changed={file}");
+    }
     println!("cargo::rustc-check-cfg=cfg(slang_slim_native_linked)");
     for variable in [
         ENV_NATIVE_DIR,
@@ -239,13 +210,14 @@ fn run() -> BuildResult<()> {
         return Ok(());
     }
 
-    let native_root = if let Some(path) = native_dir {
+    let (native_root, manifest) = if let Some(path) = native_dir {
         let path = resolve_user_path(path)?;
         println!(
             "cargo::rerun-if-changed={}",
             path.join("manifest.json").display()
         );
-        path
+        let manifest = validate_native_root(&path, &target, &version)?;
+        (path, manifest)
     } else {
         let archive_source = native_archive.map(resolve_user_path).transpose()?;
         if let Some(path) = archive_source.as_ref() {
@@ -272,7 +244,7 @@ fn run() -> BuildResult<()> {
             .read(true)
             .write(true)
             .open(&lock_path)?;
-        FileExt::lock_exclusive(&lock)?;
+        lock.lock()?;
 
         let (cached_archive, archive_hash) = ensure_cached_archive(
             &cache_root,
@@ -291,7 +263,6 @@ fn run() -> BuildResult<()> {
         )?
     };
 
-    let manifest = validate_native_root(&native_root, &target, &version)?;
     emit_link_instructions(&native_root, &manifest)?;
     Ok(())
 }
@@ -427,45 +398,38 @@ fn ensure_cached_archive(
     }
 
     let temporary = unique_temporary_path(&download_directory, "archive.part")?;
-    let result: BuildResult<()> = if let Some(source) = local_archive {
-        let actual_hash = sha256_file(source)?;
-        if actual_hash != expected_hash {
-            Err(format!(
-                "native archive {} has SHA-256 {actual_hash}, expected {expected_hash}",
-                source.display()
-            )
-            .into())
-        } else {
+    let result: BuildResult<()> = (|| {
+        let source_description = if let Some(source) = local_archive {
             fs::copy(source, &temporary)?;
-            Ok(())
-        }
-    } else {
-        let url = remote_url.ok_or_else(|| {
-            format!("a remote archive URL is required when {ENV_NATIVE_ARCHIVE} is not set")
-        })?;
-        if downloads_disabled() {
+            format!("native archive {}", source.display())
+        } else {
+            let url = remote_url.ok_or_else(|| {
+                format!("a remote archive URL is required when {ENV_NATIVE_ARCHIVE} is not set")
+            })?;
+            if downloads_disabled() {
+                return Err(format!(
+                    "native archive is not cached and downloads are disabled; provide {ENV_NATIVE_ARCHIVE}"
+                )
+                .into());
+            }
+            download(url, &temporary)?;
+            format!("downloaded {url}")
+        };
+        let actual_hash = sha256_file(&temporary)?;
+        if actual_hash != expected_hash {
             return Err(format!(
-                "native archive is not cached and downloads are disabled; provide {ENV_NATIVE_ARCHIVE}"
+                "{source_description} has SHA-256 {actual_hash}, expected {expected_hash}"
             )
             .into());
         }
-        download(url, &temporary)?;
-        let actual_hash = sha256_file(&temporary)?;
-        if actual_hash != expected_hash {
-            Err(
-                format!("downloaded {url} with SHA-256 {actual_hash}, expected {expected_hash}")
-                    .into(),
-            )
-        } else {
-            Ok(())
-        }
-    };
+        fs::rename(&temporary, &cached_archive)?;
+        Ok(())
+    })();
 
     if let Err(error) = result {
         let _ = fs::remove_file(&temporary);
         return Err(error);
     }
-    fs::rename(&temporary, &cached_archive)?;
     Ok((cached_archive, expected_hash))
 }
 
@@ -500,14 +464,14 @@ fn remote_asset_digest(
     }
 
     println!("cargo::warning=querying native asset digest from {api_url}");
-    let mut response = ureq::get(api_url)
-        .header("Accept", "application/vnd.github+json")
-        .header("X-GitHub-Api-Version", "2022-11-28")
-        .header("User-Agent", "slang-slim-sys")
-        .call()?;
-    let mut body = String::new();
-    response.body_mut().as_reader().read_to_string(&mut body)?;
-    let release: GitHubRelease = serde_json::from_str(&body)?;
+    let headers = [
+        "Accept: application/vnd.github+json",
+        "X-GitHub-Api-Version: 2022-11-28",
+        "User-Agent: slang-slim-sys",
+    ];
+    let body = String::from_utf8(fetch(api_url, &headers, None)?.stdout)?;
+    let release = GitHubRelease::parse(&body)
+        .map_err(|error| format!("invalid GitHub Release API response from {api_url}: {error}"))?;
     let asset = release
         .assets
         .iter()
@@ -547,7 +511,7 @@ fn normalize_github_digest(value: &str) -> BuildResult<String> {
 fn sha256_bytes(value: &[u8]) -> String {
     let mut digest = Sha256::new();
     digest.update(value);
-    format!("{:x}", digest.finalize())
+    sha256::hex(digest.finalize())
 }
 
 fn downloads_disabled() -> bool {
@@ -567,12 +531,53 @@ fn env_truthy(name: &str) -> bool {
 
 fn download(url: &str, destination: &Path) -> BuildResult<()> {
     println!("cargo::warning=downloading slang-slim native asset from {url}");
-    let mut response = ureq::get(url).call()?;
-    let mut reader = response.body_mut().as_reader();
-    let mut output = File::create(destination)?;
-    io::copy(&mut reader, &mut output)?;
-    output.flush()?;
+    fetch(url, &[], Some(destination))?;
     Ok(())
+}
+
+fn fetch(url: &str, headers: &[&str], destination: Option<&Path>) -> BuildResult<Output> {
+    const OFFLINE: &str =
+        "provide SLANG_SLIM_NATIVE_ARCHIVE or SLANG_SLIM_NATIVE_DIR for offline builds";
+    if !url.split_once("://").is_some_and(|(scheme, _)| {
+        scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")
+    }) {
+        return Err(format!("native asset URL must use HTTP or HTTPS: {url}; {OFFLINE}").into());
+    }
+    let mut curl = Command::new("curl");
+    curl.args([
+        "-q",
+        "-fsSL",
+        "--globoff",
+        "--proto",
+        "=http,https",
+        "--proto-redir",
+        "=http,https",
+    ]);
+    for header in headers {
+        curl.args(["-H", header]);
+    }
+    if let Some(path) = destination {
+        curl.arg("-o").arg(path);
+    }
+    let output = curl
+        .args(["--", url])
+        .output()
+        .map_err(|error| format!("could not run curl for {url}: {error}; {OFFLINE}"))?;
+    if !output.status.success() {
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        let details = stderr.trim();
+        return Err(format!(
+            "curl failed for {url} ({}): {}; {OFFLINE}",
+            output.status,
+            if details.is_empty() {
+                "no stderr output"
+            } else {
+                details
+            },
+        )
+        .into());
+    }
+    Ok(output)
 }
 
 fn ensure_extracted(
@@ -581,54 +586,30 @@ fn ensure_extracted(
     archive_hash: &str,
     target: &str,
     version: &str,
-) -> BuildResult<PathBuf> {
+) -> BuildResult<(PathBuf, NativeManifest)> {
     let target_root = cache_root.join("artifacts").join(target);
     fs::create_dir_all(&target_root)?;
     let extracted_root = target_root.join(archive_hash);
     if extracted_root.is_dir() {
-        if validate_native_root(&extracted_root, target, version).is_ok() {
-            return Ok(extracted_root);
+        if let Ok(manifest) = validate_native_root(&extracted_root, target, version) {
+            return Ok((extracted_root, manifest));
         }
         remove_cache_directory(&target_root, &extracted_root)?;
     }
 
     let temporary = unique_temporary_path(&target_root, "extract.part")?;
     fs::create_dir(&temporary)?;
-    let extraction_result = (|| -> BuildResult<()> {
-        extract_zip(archive_path, &temporary)?;
-        validate_native_root(&temporary, target, version)?;
+    let extraction_result = (|| -> BuildResult<NativeManifest> {
+        zip::extract(archive_path, &temporary)
+            .map_err(|error| format!("could not extract {}: {error}", archive_path.display()))?;
+        let manifest = validate_native_root(&temporary, target, version)?;
         fs::rename(&temporary, &extracted_root)?;
-        Ok(())
+        Ok(manifest)
     })();
     if extraction_result.is_err() && temporary.exists() {
         let _ = remove_cache_directory(&target_root, &temporary);
     }
-    extraction_result?;
-    Ok(extracted_root)
-}
-
-fn extract_zip(archive_path: &Path, destination: &Path) -> BuildResult<()> {
-    let file = File::open(archive_path)?;
-    let mut archive = zip::ZipArchive::new(BufReader::new(file))?;
-    for index in 0..archive.len() {
-        let mut entry = archive.by_index(index)?;
-        let relative = entry
-            .enclosed_name()
-            .ok_or_else(|| format!("ZIP entry {:?} escapes the destination", entry.name()))?;
-        let output_path = destination.join(relative);
-        if entry.is_dir() {
-            fs::create_dir_all(&output_path)?;
-        } else if entry.is_file() {
-            if let Some(parent) = output_path.parent() {
-                fs::create_dir_all(parent)?;
-            }
-            let mut output = File::create(output_path)?;
-            io::copy(&mut entry, &mut output)?;
-        } else {
-            return Err(format!("ZIP entry {:?} is not a regular file", entry.name()).into());
-        }
-    }
-    Ok(())
+    Ok((extracted_root, extraction_result?))
 }
 
 fn unique_temporary_path(parent: &Path, stem: &str) -> BuildResult<PathBuf> {
@@ -661,8 +642,13 @@ fn validate_native_root(
     expected_version: &str,
 ) -> BuildResult<NativeManifest> {
     let manifest_path = native_root.join("manifest.json");
-    let manifest: NativeManifest =
-        serde_json::from_reader(BufReader::new(File::open(&manifest_path)?))?;
+    let manifest =
+        NativeManifest::parse(&fs::read_to_string(&manifest_path)?).map_err(|error| {
+            format!(
+                "invalid native manifest {}: {error}",
+                manifest_path.display()
+            )
+        })?;
     if manifest.schema_version != MANIFEST_SCHEMA_VERSION
         || manifest.package != "slang-slim-native"
         || manifest.abi_version != ABI_VERSION
@@ -809,7 +795,7 @@ fn acquire_source_build_lock(repository_root: &Path) -> BuildResult<File> {
         .read(true)
         .write(true)
         .open(lock_path)?;
-    FileExt::lock_exclusive(&lock)?;
+    lock.lock()?;
     Ok(lock)
 }
 
@@ -1156,5 +1142,5 @@ fn sha256_file(path: &Path) -> BuildResult<String> {
         }
         digest.update(&buffer[..count]);
     }
-    Ok(format!("{:x}", digest.finalize()))
+    Ok(sha256::hex(digest.finalize()))
 }

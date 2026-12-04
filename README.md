@@ -24,13 +24,14 @@ build.
 cargo add slang-slim
 ```
 
-The crate requires Rust 1.85 or newer.
+The crate requires Rust 1.89 or newer.
 
 The default feature selects the prebuilt native asset for the Rust target. It is
 downloaded from the matching GitHub Release during the first build; consumers
 do not need CMake, a C++ compiler, the Android NDK, or the Slang source tree.
 The published native assets currently cover `x86_64-pc-windows-msvc` and
 `aarch64-linux-android`.
+The download uses `curl` on the build host.
 
 For the Slang-shaped raw FFI layer instead:
 
