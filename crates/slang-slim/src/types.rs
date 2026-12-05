@@ -202,6 +202,23 @@ impl Default for FloatingPointMode {
 }
 
 define_typed_scalar! {
+    /// Floating-point denormal handling mode for a target.
+    pub struct FpDenormalMode(sys::SlangFpDenormalMode);
+}
+
+impl FpDenormalMode {
+    pub const ANY: Self = Self(sys::SLANG_FP_DENORM_MODE_ANY);
+    pub const PRESERVE: Self = Self(sys::SLANG_FP_DENORM_MODE_PRESERVE);
+    pub const FTZ: Self = Self(sys::SLANG_FP_DENORM_MODE_FTZ);
+}
+
+impl Default for FpDenormalMode {
+    fn default() -> Self {
+        Self::ANY
+    }
+}
+
+define_typed_scalar! {
     /// Line-directive mode for emitted source targets.
     pub struct LineDirectiveMode(sys::SlangLineDirectiveMode);
 }
@@ -234,6 +251,102 @@ impl MatrixLayoutMode {
 impl Default for MatrixLayoutMode {
     fn default() -> Self {
         Self::ROW_MAJOR
+    }
+}
+
+define_typed_scalar! {
+    /// Debug information verbosity emitted for a target.
+    pub struct DebugInfoLevel(sys::SlangDebugInfoLevel);
+}
+
+impl DebugInfoLevel {
+    pub const NONE: Self = Self(sys::SLANG_DEBUG_INFO_LEVEL_NONE);
+    pub const MINIMAL: Self = Self(sys::SLANG_DEBUG_INFO_LEVEL_MINIMAL);
+    pub const STANDARD: Self = Self(sys::SLANG_DEBUG_INFO_LEVEL_STANDARD);
+    pub const MAXIMAL: Self = Self(sys::SLANG_DEBUG_INFO_LEVEL_MAXIMAL);
+}
+
+impl Default for DebugInfoLevel {
+    fn default() -> Self {
+        Self::NONE
+    }
+}
+
+define_typed_scalar! {
+    /// Debug information container format emitted for a target.
+    pub struct DebugInfoFormat(sys::SlangDebugInfoFormat);
+}
+
+impl DebugInfoFormat {
+    pub const DEFAULT: Self = Self(sys::SLANG_DEBUG_INFO_FORMAT_DEFAULT);
+    pub const C7: Self = Self(sys::SLANG_DEBUG_INFO_FORMAT_C7);
+    pub const PDB: Self = Self(sys::SLANG_DEBUG_INFO_FORMAT_PDB);
+    pub const STABS: Self = Self(sys::SLANG_DEBUG_INFO_FORMAT_STABS);
+    pub const COFF: Self = Self(sys::SLANG_DEBUG_INFO_FORMAT_COFF);
+    pub const DWARF: Self = Self(sys::SLANG_DEBUG_INFO_FORMAT_DWARF);
+}
+
+impl Default for DebugInfoFormat {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+define_typed_scalar! {
+    /// Shader compiler optimization level.
+    pub struct OptimizationLevel(sys::SlangOptimizationLevel);
+}
+
+impl OptimizationLevel {
+    pub const NONE: Self = Self(sys::SLANG_OPTIMIZATION_LEVEL_NONE);
+    pub const DEFAULT: Self = Self(sys::SLANG_OPTIMIZATION_LEVEL_DEFAULT);
+    pub const HIGH: Self = Self(sys::SLANG_OPTIMIZATION_LEVEL_HIGH);
+    pub const MAXIMAL: Self = Self(sys::SLANG_OPTIMIZATION_LEVEL_MAXIMAL);
+}
+
+impl Default for OptimizationLevel {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+define_typed_scalar! {
+    /// Independent compiler warning group enabled via [`crate::CompilerOption::warning_level`].
+    pub struct WarningLevel(sys::SlangWarningLevel);
+}
+
+impl WarningLevel {
+    pub const DEFAULT: Self = Self(sys::SLANG_WARNING_LEVEL_DEFAULT);
+    pub const ALL: Self = Self(sys::SLANG_WARNING_LEVEL_ALL);
+    pub const EXTRA: Self = Self(sys::SLANG_WARNING_LEVEL_EXTRA);
+    pub const PEDANTIC: Self = Self(sys::SLANG_WARNING_LEVEL_PEDANTIC);
+}
+
+impl Default for WarningLevel {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// HLSL register class used by Vulkan binding-shift compiler options
+/// (`-fvk-{u|s|t|b}-shift`).
+#[repr(u8)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub enum VulkanRegisterClass {
+    /// Unordered access view (`u` register).
+    UnorderedAccess = 0,
+    /// Sampler (`s` register).
+    Sampler = 1,
+    /// Shader resource (`t` register).
+    ShaderResource = 2,
+    /// Constant buffer (`b` register).
+    ConstantBuffer = 3,
+}
+
+impl VulkanRegisterClass {
+    /// Returns the raw Slang `HLSLToVulkanLayoutOptions::Kind` discriminant.
+    pub const fn as_raw(self) -> u8 {
+        self as u8
     }
 }
 
@@ -311,8 +424,71 @@ impl CompilerOptionName {
     pub const LANGUAGE: Self = Self(sys::COMPILER_OPTION_LANGUAGE);
     pub const MATRIX_LAYOUT_COLUMN: Self = Self(sys::COMPILER_OPTION_MATRIX_LAYOUT_COLUMN);
     pub const MATRIX_LAYOUT_ROW: Self = Self(sys::COMPILER_OPTION_MATRIX_LAYOUT_ROW);
+    /// Boolean option. Note that some Slang paths check option presence rather
+    /// than its integer value; omit this option when zero-initialization is not desired.
+    pub const ZERO_INITIALIZE: Self = Self(sys::COMPILER_OPTION_ZERO_INITIALIZE);
+    /// String option (`stringValue0`): comma-separated warning names/IDs or `"all"`.
+    pub const WARNINGS_AS_ERRORS: Self = Self(sys::COMPILER_OPTION_WARNINGS_AS_ERRORS);
+    /// String option (`stringValue0`): comma-separated warning names or numeric ID strings.
+    pub const DISABLE_WARNINGS: Self = Self(sys::COMPILER_OPTION_DISABLE_WARNINGS);
+    /// String option (`stringValue0`): single warning name or numeric ID string.
+    pub const ENABLE_WARNING: Self = Self(sys::COMPILER_OPTION_ENABLE_WARNING);
+    /// String option (`stringValue0`): single warning name or numeric ID string.
+    pub const DISABLE_WARNING: Self = Self(sys::COMPILER_OPTION_DISABLE_WARNING);
+    pub const SKIP_SPIRV_VALIDATION: Self = Self(sys::COMPILER_OPTION_SKIP_SPIRV_VALIDATION);
+    pub const MINIMUM_SLANG_OPTIMIZATION: Self =
+        Self(sys::COMPILER_OPTION_MINIMUM_SLANG_OPTIMIZATION);
+    pub const PRESERVE_PARAMETERS: Self = Self(sys::COMPILER_OPTION_PRESERVE_PARAMETERS);
+    pub const CAPABILITY: Self = Self(sys::COMPILER_OPTION_CAPABILITY);
+    pub const DEFAULT_IMAGE_FORMAT_UNKNOWN: Self =
+        Self(sys::COMPILER_OPTION_DEFAULT_IMAGE_FORMAT_UNKNOWN);
+    pub const FLOATING_POINT_MODE: Self = Self(sys::COMPILER_OPTION_FLOATING_POINT_MODE);
+    pub const DEBUG_INFORMATION: Self = Self(sys::COMPILER_OPTION_DEBUG_INFORMATION);
+    pub const LINE_DIRECTIVE_MODE: Self = Self(sys::COMPILER_OPTION_LINE_DIRECTIVE_MODE);
+    pub const OPTIMIZATION: Self = Self(sys::COMPILER_OPTION_OPTIMIZATION);
+    pub const OBFUSCATE: Self = Self(sys::COMPILER_OPTION_OBFUSCATE);
+    pub const VULKAN_BIND_SHIFT: Self = Self(sys::COMPILER_OPTION_VULKAN_BIND_SHIFT);
+    pub const VULKAN_BIND_GLOBALS: Self = Self(sys::COMPILER_OPTION_VULKAN_BIND_GLOBALS);
+    pub const VULKAN_INVERT_Y: Self = Self(sys::COMPILER_OPTION_VULKAN_INVERT_Y);
+    pub const VULKAN_USE_DX_POSITION_W: Self = Self(sys::COMPILER_OPTION_VULKAN_USE_DX_POSITION_W);
+    pub const VULKAN_USE_ENTRY_POINT_NAME: Self =
+        Self(sys::COMPILER_OPTION_VULKAN_USE_ENTRY_POINT_NAME);
+    pub const VULKAN_USE_GL_LAYOUT: Self = Self(sys::COMPILER_OPTION_VULKAN_USE_GL_LAYOUT);
+    pub const VULKAN_EMIT_REFLECTION: Self = Self(sys::COMPILER_OPTION_VULKAN_EMIT_REFLECTION);
+    pub const GLSL_FORCE_SCALAR_LAYOUT: Self = Self(sys::COMPILER_OPTION_GLSL_FORCE_SCALAR_LAYOUT);
+    pub const ENABLE_EFFECT_ANNOTATIONS: Self =
+        Self(sys::COMPILER_OPTION_ENABLE_EFFECT_ANNOTATIONS);
+    /// Boolean option. Setting this to `0` selects the glslang SPIR-V path,
+    /// which is not enabled in the slim build; keep the default (`1`). Note
+    /// that a session-level value can be overridden by [`TargetFlags::GENERATE_SPIRV_DIRECTLY`]
+    /// in [`crate::TargetDesc::flags`].
     pub const EMIT_SPIRV_DIRECTLY: Self = Self(sys::COMPILER_OPTION_EMIT_SPIRV_DIRECTLY);
+    pub const NO_MANGLE: Self = Self(sys::COMPILER_OPTION_NO_MANGLE);
+    pub const ALLOW_GLSL: Self = Self(sys::COMPILER_OPTION_ALLOW_GLSL);
+    pub const BINDLESS_SPACE_INDEX: Self = Self(sys::COMPILER_OPTION_BINDLESS_SPACE_INDEX);
+    pub const LANGUAGE_VERSION: Self = Self(sys::COMPILER_OPTION_LANGUAGE_VERSION);
+    /// String option (`stringValue0`): output file path for Slang's legacy
+    /// end-to-end compile request. Prefer [`crate::ProgramLayout::to_json_string`]
+    /// or [`crate::ProgramLayout::to_json_blob`] with this wrapper.
     pub const EMIT_REFLECTION_JSON: Self = Self(sys::COMPILER_OPTION_EMIT_REFLECTION_JSON);
+    pub const DEBUG_INFORMATION_FORMAT: Self = Self(sys::COMPILER_OPTION_DEBUG_INFORMATION_FORMAT);
+    pub const VULKAN_BIND_SHIFT_ALL: Self = Self(sys::COMPILER_OPTION_VULKAN_BIND_SHIFT_ALL);
+    pub const GENERATE_WHOLE_PROGRAM: Self = Self(sys::COMPILER_OPTION_GENERATE_WHOLE_PROGRAM);
+    pub const FORCE_DX_LAYOUT: Self = Self(sys::COMPILER_OPTION_FORCE_DX_LAYOUT);
+    pub const DENORMAL_MODE_FP16: Self = Self(sys::COMPILER_OPTION_DENORMAL_MODE_FP16);
+    pub const DENORMAL_MODE_FP32: Self = Self(sys::COMPILER_OPTION_DENORMAL_MODE_FP32);
+    pub const DENORMAL_MODE_FP64: Self = Self(sys::COMPILER_OPTION_DENORMAL_MODE_FP64);
+    pub const FORCE_C_LAYOUT: Self = Self(sys::COMPILER_OPTION_FORCE_C_LAYOUT);
+    pub const WARNING_LEVEL: Self = Self(sys::COMPILER_OPTION_WARNING_LEVEL);
+    /// Boolean option. Requires a non-[`DebugInfoLevel::NONE`] debug information level;
+    /// for [`DebugInfoLevel::MINIMAL`] SPIR-V source embedding, set this on
+    /// [`crate::SessionDesc`] so Slang's IR lowering retains source text.
+    pub const DEBUG_INFO_INCLUDE_SOURCE: Self =
+        Self(sys::COMPILER_OPTION_DEBUG_INFO_INCLUDE_SOURCE);
+    pub const ENABLE_EXTENDED_HLSL_BACKWARDS_COMPATIBILITY: Self =
+        Self(sys::COMPILER_OPTION_ENABLE_EXTENDED_HLSL_BACKWARDS_COMPATIBILITY);
+    pub const HLSL_METHODS_MUTATING_BY_DEFAULT: Self =
+        Self(sys::COMPILER_OPTION_HLSL_METHODS_MUTATING_BY_DEFAULT);
 }
 
 define_typed_scalar! {
@@ -566,6 +742,10 @@ pub const SLANG_FLOATING_POINT_MODE_DEFAULT: FloatingPointMode = FloatingPointMo
 pub const SLANG_FLOATING_POINT_MODE_FAST: FloatingPointMode = FloatingPointMode::FAST;
 pub const SLANG_FLOATING_POINT_MODE_PRECISE: FloatingPointMode = FloatingPointMode::PRECISE;
 
+pub const SLANG_FP_DENORM_MODE_ANY: FpDenormalMode = FpDenormalMode::ANY;
+pub const SLANG_FP_DENORM_MODE_PRESERVE: FpDenormalMode = FpDenormalMode::PRESERVE;
+pub const SLANG_FP_DENORM_MODE_FTZ: FpDenormalMode = FpDenormalMode::FTZ;
+
 pub const SLANG_LINE_DIRECTIVE_MODE_DEFAULT: LineDirectiveMode = LineDirectiveMode::DEFAULT;
 pub const SLANG_LINE_DIRECTIVE_MODE_NONE: LineDirectiveMode = LineDirectiveMode::NONE;
 pub const SLANG_LINE_DIRECTIVE_MODE_STANDARD: LineDirectiveMode = LineDirectiveMode::STANDARD;
@@ -575,6 +755,28 @@ pub const SLANG_LINE_DIRECTIVE_MODE_SOURCE_MAP: LineDirectiveMode = LineDirectiv
 pub const SLANG_MATRIX_LAYOUT_MODE_UNKNOWN: MatrixLayoutMode = MatrixLayoutMode::UNKNOWN;
 pub const SLANG_MATRIX_LAYOUT_ROW_MAJOR: MatrixLayoutMode = MatrixLayoutMode::ROW_MAJOR;
 pub const SLANG_MATRIX_LAYOUT_COLUMN_MAJOR: MatrixLayoutMode = MatrixLayoutMode::COLUMN_MAJOR;
+
+pub const SLANG_DEBUG_INFO_LEVEL_NONE: DebugInfoLevel = DebugInfoLevel::NONE;
+pub const SLANG_DEBUG_INFO_LEVEL_MINIMAL: DebugInfoLevel = DebugInfoLevel::MINIMAL;
+pub const SLANG_DEBUG_INFO_LEVEL_STANDARD: DebugInfoLevel = DebugInfoLevel::STANDARD;
+pub const SLANG_DEBUG_INFO_LEVEL_MAXIMAL: DebugInfoLevel = DebugInfoLevel::MAXIMAL;
+
+pub const SLANG_DEBUG_INFO_FORMAT_DEFAULT: DebugInfoFormat = DebugInfoFormat::DEFAULT;
+pub const SLANG_DEBUG_INFO_FORMAT_C7: DebugInfoFormat = DebugInfoFormat::C7;
+pub const SLANG_DEBUG_INFO_FORMAT_PDB: DebugInfoFormat = DebugInfoFormat::PDB;
+pub const SLANG_DEBUG_INFO_FORMAT_STABS: DebugInfoFormat = DebugInfoFormat::STABS;
+pub const SLANG_DEBUG_INFO_FORMAT_COFF: DebugInfoFormat = DebugInfoFormat::COFF;
+pub const SLANG_DEBUG_INFO_FORMAT_DWARF: DebugInfoFormat = DebugInfoFormat::DWARF;
+
+pub const SLANG_OPTIMIZATION_LEVEL_NONE: OptimizationLevel = OptimizationLevel::NONE;
+pub const SLANG_OPTIMIZATION_LEVEL_DEFAULT: OptimizationLevel = OptimizationLevel::DEFAULT;
+pub const SLANG_OPTIMIZATION_LEVEL_HIGH: OptimizationLevel = OptimizationLevel::HIGH;
+pub const SLANG_OPTIMIZATION_LEVEL_MAXIMAL: OptimizationLevel = OptimizationLevel::MAXIMAL;
+
+pub const SLANG_WARNING_LEVEL_DEFAULT: WarningLevel = WarningLevel::DEFAULT;
+pub const SLANG_WARNING_LEVEL_ALL: WarningLevel = WarningLevel::ALL;
+pub const SLANG_WARNING_LEVEL_EXTRA: WarningLevel = WarningLevel::EXTRA;
+pub const SLANG_WARNING_LEVEL_PEDANTIC: WarningLevel = WarningLevel::PEDANTIC;
 
 pub const K_SESSION_FLAGS_NONE: SessionFlags = SessionFlags::NONE;
 
@@ -614,10 +816,78 @@ pub const COMPILER_OPTION_MATRIX_LAYOUT_COLUMN: CompilerOptionName =
     CompilerOptionName::MATRIX_LAYOUT_COLUMN;
 pub const COMPILER_OPTION_MATRIX_LAYOUT_ROW: CompilerOptionName =
     CompilerOptionName::MATRIX_LAYOUT_ROW;
+pub const COMPILER_OPTION_ZERO_INITIALIZE: CompilerOptionName = CompilerOptionName::ZERO_INITIALIZE;
+pub const COMPILER_OPTION_WARNINGS_AS_ERRORS: CompilerOptionName =
+    CompilerOptionName::WARNINGS_AS_ERRORS;
+pub const COMPILER_OPTION_DISABLE_WARNINGS: CompilerOptionName =
+    CompilerOptionName::DISABLE_WARNINGS;
+pub const COMPILER_OPTION_ENABLE_WARNING: CompilerOptionName = CompilerOptionName::ENABLE_WARNING;
+pub const COMPILER_OPTION_DISABLE_WARNING: CompilerOptionName = CompilerOptionName::DISABLE_WARNING;
+pub const COMPILER_OPTION_SKIP_SPIRV_VALIDATION: CompilerOptionName =
+    CompilerOptionName::SKIP_SPIRV_VALIDATION;
+pub const COMPILER_OPTION_MINIMUM_SLANG_OPTIMIZATION: CompilerOptionName =
+    CompilerOptionName::MINIMUM_SLANG_OPTIMIZATION;
+pub const COMPILER_OPTION_PRESERVE_PARAMETERS: CompilerOptionName =
+    CompilerOptionName::PRESERVE_PARAMETERS;
+pub const COMPILER_OPTION_CAPABILITY: CompilerOptionName = CompilerOptionName::CAPABILITY;
+pub const COMPILER_OPTION_DEFAULT_IMAGE_FORMAT_UNKNOWN: CompilerOptionName =
+    CompilerOptionName::DEFAULT_IMAGE_FORMAT_UNKNOWN;
+pub const COMPILER_OPTION_FLOATING_POINT_MODE: CompilerOptionName =
+    CompilerOptionName::FLOATING_POINT_MODE;
+pub const COMPILER_OPTION_DEBUG_INFORMATION: CompilerOptionName =
+    CompilerOptionName::DEBUG_INFORMATION;
+pub const COMPILER_OPTION_LINE_DIRECTIVE_MODE: CompilerOptionName =
+    CompilerOptionName::LINE_DIRECTIVE_MODE;
+pub const COMPILER_OPTION_OPTIMIZATION: CompilerOptionName = CompilerOptionName::OPTIMIZATION;
+pub const COMPILER_OPTION_OBFUSCATE: CompilerOptionName = CompilerOptionName::OBFUSCATE;
+pub const COMPILER_OPTION_VULKAN_BIND_SHIFT: CompilerOptionName =
+    CompilerOptionName::VULKAN_BIND_SHIFT;
+pub const COMPILER_OPTION_VULKAN_BIND_GLOBALS: CompilerOptionName =
+    CompilerOptionName::VULKAN_BIND_GLOBALS;
+pub const COMPILER_OPTION_VULKAN_INVERT_Y: CompilerOptionName = CompilerOptionName::VULKAN_INVERT_Y;
+pub const COMPILER_OPTION_VULKAN_USE_DX_POSITION_W: CompilerOptionName =
+    CompilerOptionName::VULKAN_USE_DX_POSITION_W;
+pub const COMPILER_OPTION_VULKAN_USE_ENTRY_POINT_NAME: CompilerOptionName =
+    CompilerOptionName::VULKAN_USE_ENTRY_POINT_NAME;
+pub const COMPILER_OPTION_VULKAN_USE_GL_LAYOUT: CompilerOptionName =
+    CompilerOptionName::VULKAN_USE_GL_LAYOUT;
+pub const COMPILER_OPTION_VULKAN_EMIT_REFLECTION: CompilerOptionName =
+    CompilerOptionName::VULKAN_EMIT_REFLECTION;
+pub const COMPILER_OPTION_GLSL_FORCE_SCALAR_LAYOUT: CompilerOptionName =
+    CompilerOptionName::GLSL_FORCE_SCALAR_LAYOUT;
+pub const COMPILER_OPTION_ENABLE_EFFECT_ANNOTATIONS: CompilerOptionName =
+    CompilerOptionName::ENABLE_EFFECT_ANNOTATIONS;
 pub const COMPILER_OPTION_EMIT_SPIRV_DIRECTLY: CompilerOptionName =
     CompilerOptionName::EMIT_SPIRV_DIRECTLY;
+pub const COMPILER_OPTION_NO_MANGLE: CompilerOptionName = CompilerOptionName::NO_MANGLE;
+pub const COMPILER_OPTION_ALLOW_GLSL: CompilerOptionName = CompilerOptionName::ALLOW_GLSL;
+pub const COMPILER_OPTION_BINDLESS_SPACE_INDEX: CompilerOptionName =
+    CompilerOptionName::BINDLESS_SPACE_INDEX;
+pub const COMPILER_OPTION_LANGUAGE_VERSION: CompilerOptionName =
+    CompilerOptionName::LANGUAGE_VERSION;
 pub const COMPILER_OPTION_EMIT_REFLECTION_JSON: CompilerOptionName =
     CompilerOptionName::EMIT_REFLECTION_JSON;
+pub const COMPILER_OPTION_DEBUG_INFORMATION_FORMAT: CompilerOptionName =
+    CompilerOptionName::DEBUG_INFORMATION_FORMAT;
+pub const COMPILER_OPTION_VULKAN_BIND_SHIFT_ALL: CompilerOptionName =
+    CompilerOptionName::VULKAN_BIND_SHIFT_ALL;
+pub const COMPILER_OPTION_GENERATE_WHOLE_PROGRAM: CompilerOptionName =
+    CompilerOptionName::GENERATE_WHOLE_PROGRAM;
+pub const COMPILER_OPTION_FORCE_DX_LAYOUT: CompilerOptionName = CompilerOptionName::FORCE_DX_LAYOUT;
+pub const COMPILER_OPTION_DENORMAL_MODE_FP16: CompilerOptionName =
+    CompilerOptionName::DENORMAL_MODE_FP16;
+pub const COMPILER_OPTION_DENORMAL_MODE_FP32: CompilerOptionName =
+    CompilerOptionName::DENORMAL_MODE_FP32;
+pub const COMPILER_OPTION_DENORMAL_MODE_FP64: CompilerOptionName =
+    CompilerOptionName::DENORMAL_MODE_FP64;
+pub const COMPILER_OPTION_FORCE_C_LAYOUT: CompilerOptionName = CompilerOptionName::FORCE_C_LAYOUT;
+pub const COMPILER_OPTION_WARNING_LEVEL: CompilerOptionName = CompilerOptionName::WARNING_LEVEL;
+pub const COMPILER_OPTION_DEBUG_INFO_INCLUDE_SOURCE: CompilerOptionName =
+    CompilerOptionName::DEBUG_INFO_INCLUDE_SOURCE;
+pub const COMPILER_OPTION_ENABLE_EXTENDED_HLSL_BACKWARDS_COMPATIBILITY: CompilerOptionName =
+    CompilerOptionName::ENABLE_EXTENDED_HLSL_BACKWARDS_COMPATIBILITY;
+pub const COMPILER_OPTION_HLSL_METHODS_MUTATING_BY_DEFAULT: CompilerOptionName =
+    CompilerOptionName::HLSL_METHODS_MUTATING_BY_DEFAULT;
 
 pub const SLANG_TYPE_KIND_NONE: TypeKind = TypeKind::NONE;
 pub const SLANG_TYPE_KIND_STRUCT: TypeKind = TypeKind::STRUCT;
@@ -765,8 +1035,13 @@ pub type SlangCompileTarget = CompileTarget;
 pub type SlangProfileID = ProfileId;
 pub type SlangTargetFlags = TargetFlags;
 pub type SlangFloatingPointMode = FloatingPointMode;
+pub type SlangFpDenormalMode = FpDenormalMode;
 pub type SlangLineDirectiveMode = LineDirectiveMode;
 pub type SlangMatrixLayoutMode = MatrixLayoutMode;
+pub type SlangDebugInfoLevel = DebugInfoLevel;
+pub type SlangDebugInfoFormat = DebugInfoFormat;
+pub type SlangOptimizationLevel = OptimizationLevel;
+pub type SlangWarningLevel = WarningLevel;
 pub type SlangStage = Stage;
 pub type SlangSourceLanguage = SourceLanguage;
 pub type SlangTypeKind = TypeKind;

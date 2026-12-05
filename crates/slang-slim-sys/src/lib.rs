@@ -51,10 +51,20 @@ pub type SlangSourceLanguage = i32;
 pub type SlangTargetFlags = u32;
 pub type SlangFloatingPointModeIntegral = u32;
 pub type SlangFloatingPointMode = u32;
+pub type SlangFpDenormalModeIntegral = u32;
+pub type SlangFpDenormalMode = u32;
 pub type SlangLineDirectiveModeIntegral = u32;
 pub type SlangLineDirectiveMode = u32;
 pub type SlangMatrixLayoutModeIntegral = u32;
 pub type SlangMatrixLayoutMode = u32;
+pub type SlangDebugInfoLevelIntegral = u32;
+pub type SlangDebugInfoLevel = u32;
+pub type SlangDebugInfoFormatIntegral = u32;
+pub type SlangDebugInfoFormat = u32;
+pub type SlangOptimizationLevelIntegral = u32;
+pub type SlangOptimizationLevel = u32;
+pub type SlangWarningLevelIntegral = i32;
+pub type SlangWarningLevel = i32;
 pub type SessionFlags = u32;
 
 pub const SLANG_API_VERSION: u32 = 0;
@@ -120,6 +130,10 @@ pub const SLANG_FLOATING_POINT_MODE_DEFAULT: SlangFloatingPointMode = 0;
 pub const SLANG_FLOATING_POINT_MODE_FAST: SlangFloatingPointMode = 1;
 pub const SLANG_FLOATING_POINT_MODE_PRECISE: SlangFloatingPointMode = 2;
 
+pub const SLANG_FP_DENORM_MODE_ANY: SlangFpDenormalMode = 0;
+pub const SLANG_FP_DENORM_MODE_PRESERVE: SlangFpDenormalMode = 1;
+pub const SLANG_FP_DENORM_MODE_FTZ: SlangFpDenormalMode = 2;
+
 pub const SLANG_LINE_DIRECTIVE_MODE_DEFAULT: SlangLineDirectiveMode = 0;
 pub const SLANG_LINE_DIRECTIVE_MODE_NONE: SlangLineDirectiveMode = 1;
 pub const SLANG_LINE_DIRECTIVE_MODE_STANDARD: SlangLineDirectiveMode = 2;
@@ -129,6 +143,29 @@ pub const SLANG_LINE_DIRECTIVE_MODE_SOURCE_MAP: SlangLineDirectiveMode = 4;
 pub const SLANG_MATRIX_LAYOUT_MODE_UNKNOWN: SlangMatrixLayoutMode = 0;
 pub const SLANG_MATRIX_LAYOUT_ROW_MAJOR: SlangMatrixLayoutMode = 1;
 pub const SLANG_MATRIX_LAYOUT_COLUMN_MAJOR: SlangMatrixLayoutMode = 2;
+
+pub const SLANG_DEBUG_INFO_LEVEL_NONE: SlangDebugInfoLevel = 0;
+pub const SLANG_DEBUG_INFO_LEVEL_MINIMAL: SlangDebugInfoLevel = 1;
+pub const SLANG_DEBUG_INFO_LEVEL_STANDARD: SlangDebugInfoLevel = 2;
+pub const SLANG_DEBUG_INFO_LEVEL_MAXIMAL: SlangDebugInfoLevel = 3;
+
+pub const SLANG_DEBUG_INFO_FORMAT_DEFAULT: SlangDebugInfoFormat = 0;
+pub const SLANG_DEBUG_INFO_FORMAT_C7: SlangDebugInfoFormat = 1;
+pub const SLANG_DEBUG_INFO_FORMAT_PDB: SlangDebugInfoFormat = 2;
+pub const SLANG_DEBUG_INFO_FORMAT_STABS: SlangDebugInfoFormat = 3;
+pub const SLANG_DEBUG_INFO_FORMAT_COFF: SlangDebugInfoFormat = 4;
+pub const SLANG_DEBUG_INFO_FORMAT_DWARF: SlangDebugInfoFormat = 5;
+
+pub const SLANG_OPTIMIZATION_LEVEL_NONE: SlangOptimizationLevel = 0;
+pub const SLANG_OPTIMIZATION_LEVEL_DEFAULT: SlangOptimizationLevel = 1;
+pub const SLANG_OPTIMIZATION_LEVEL_HIGH: SlangOptimizationLevel = 2;
+pub const SLANG_OPTIMIZATION_LEVEL_MAXIMAL: SlangOptimizationLevel = 3;
+
+pub const SLANG_WARNING_LEVEL_DEFAULT: SlangWarningLevel = 0;
+pub const SLANG_WARNING_LEVEL_ALL: SlangWarningLevel = 1;
+pub const SLANG_WARNING_LEVEL_EXTRA: SlangWarningLevel = 2;
+pub const SLANG_WARNING_LEVEL_PEDANTIC: SlangWarningLevel = 3;
+
 pub const K_SESSION_FLAGS_NONE: SessionFlags = 0;
 
 pub const SLANG_STAGE_NONE: SlangStage = 0;
@@ -171,8 +208,48 @@ pub const COMPILER_OPTION_VALUE_STRING: CompilerOptionValueKind = 1;
 pub const COMPILER_OPTION_LANGUAGE: CompilerOptionName = 7;
 pub const COMPILER_OPTION_MATRIX_LAYOUT_COLUMN: CompilerOptionName = 8;
 pub const COMPILER_OPTION_MATRIX_LAYOUT_ROW: CompilerOptionName = 9;
+pub const COMPILER_OPTION_ZERO_INITIALIZE: CompilerOptionName = 10;
+pub const COMPILER_OPTION_WARNINGS_AS_ERRORS: CompilerOptionName = 19;
+pub const COMPILER_OPTION_DISABLE_WARNINGS: CompilerOptionName = 20;
+pub const COMPILER_OPTION_ENABLE_WARNING: CompilerOptionName = 21;
+pub const COMPILER_OPTION_DISABLE_WARNING: CompilerOptionName = 22;
+pub const COMPILER_OPTION_SKIP_SPIRV_VALIDATION: CompilerOptionName = 29;
+pub const COMPILER_OPTION_MINIMUM_SLANG_OPTIMIZATION: CompilerOptionName = 34;
+pub const COMPILER_OPTION_PRESERVE_PARAMETERS: CompilerOptionName = 38;
+pub const COMPILER_OPTION_CAPABILITY: CompilerOptionName = 39;
+pub const COMPILER_OPTION_DEFAULT_IMAGE_FORMAT_UNKNOWN: CompilerOptionName = 40;
+pub const COMPILER_OPTION_FLOATING_POINT_MODE: CompilerOptionName = 43;
+pub const COMPILER_OPTION_DEBUG_INFORMATION: CompilerOptionName = 44;
+pub const COMPILER_OPTION_LINE_DIRECTIVE_MODE: CompilerOptionName = 45;
+pub const COMPILER_OPTION_OPTIMIZATION: CompilerOptionName = 46;
+pub const COMPILER_OPTION_OBFUSCATE: CompilerOptionName = 47;
+pub const COMPILER_OPTION_VULKAN_BIND_SHIFT: CompilerOptionName = 48;
+pub const COMPILER_OPTION_VULKAN_BIND_GLOBALS: CompilerOptionName = 49;
+pub const COMPILER_OPTION_VULKAN_INVERT_Y: CompilerOptionName = 50;
+pub const COMPILER_OPTION_VULKAN_USE_DX_POSITION_W: CompilerOptionName = 51;
+pub const COMPILER_OPTION_VULKAN_USE_ENTRY_POINT_NAME: CompilerOptionName = 52;
+pub const COMPILER_OPTION_VULKAN_USE_GL_LAYOUT: CompilerOptionName = 53;
+pub const COMPILER_OPTION_VULKAN_EMIT_REFLECTION: CompilerOptionName = 54;
+pub const COMPILER_OPTION_GLSL_FORCE_SCALAR_LAYOUT: CompilerOptionName = 55;
+pub const COMPILER_OPTION_ENABLE_EFFECT_ANNOTATIONS: CompilerOptionName = 56;
 pub const COMPILER_OPTION_EMIT_SPIRV_DIRECTLY: CompilerOptionName = 58;
+pub const COMPILER_OPTION_NO_MANGLE: CompilerOptionName = 87;
+pub const COMPILER_OPTION_ALLOW_GLSL: CompilerOptionName = 91;
+pub const COMPILER_OPTION_BINDLESS_SPACE_INDEX: CompilerOptionName = 93;
+pub const COMPILER_OPTION_LANGUAGE_VERSION: CompilerOptionName = 107;
 pub const COMPILER_OPTION_EMIT_REFLECTION_JSON: CompilerOptionName = 110;
+pub const COMPILER_OPTION_DEBUG_INFORMATION_FORMAT: CompilerOptionName = 112;
+pub const COMPILER_OPTION_VULKAN_BIND_SHIFT_ALL: CompilerOptionName = 113;
+pub const COMPILER_OPTION_GENERATE_WHOLE_PROGRAM: CompilerOptionName = 114;
+pub const COMPILER_OPTION_FORCE_DX_LAYOUT: CompilerOptionName = 117;
+pub const COMPILER_OPTION_DENORMAL_MODE_FP16: CompilerOptionName = 125;
+pub const COMPILER_OPTION_DENORMAL_MODE_FP32: CompilerOptionName = 126;
+pub const COMPILER_OPTION_DENORMAL_MODE_FP64: CompilerOptionName = 127;
+pub const COMPILER_OPTION_FORCE_C_LAYOUT: CompilerOptionName = 129;
+pub const COMPILER_OPTION_WARNING_LEVEL: CompilerOptionName = 155;
+pub const COMPILER_OPTION_DEBUG_INFO_INCLUDE_SOURCE: CompilerOptionName = 157;
+pub const COMPILER_OPTION_ENABLE_EXTENDED_HLSL_BACKWARDS_COMPATIBILITY: CompilerOptionName = 163;
+pub const COMPILER_OPTION_HLSL_METHODS_MUTATING_BY_DEFAULT: CompilerOptionName = 164;
 
 #[repr(C)]
 #[derive(Clone, Copy, Debug)]
@@ -751,17 +828,44 @@ unsafe extern "C" {
 /// do not add ownership or safety policy.
 pub mod slang {
     pub use super::{
+        COMPILER_OPTION_ALLOW_GLSL, COMPILER_OPTION_BINDLESS_SPACE_INDEX,
+        COMPILER_OPTION_CAPABILITY, COMPILER_OPTION_DEBUG_INFO_INCLUDE_SOURCE,
+        COMPILER_OPTION_DEBUG_INFORMATION, COMPILER_OPTION_DEBUG_INFORMATION_FORMAT,
+        COMPILER_OPTION_DEFAULT_IMAGE_FORMAT_UNKNOWN, COMPILER_OPTION_DENORMAL_MODE_FP16,
+        COMPILER_OPTION_DENORMAL_MODE_FP32, COMPILER_OPTION_DENORMAL_MODE_FP64,
+        COMPILER_OPTION_DISABLE_WARNING, COMPILER_OPTION_DISABLE_WARNINGS,
         COMPILER_OPTION_EMIT_REFLECTION_JSON, COMPILER_OPTION_EMIT_SPIRV_DIRECTLY,
-        COMPILER_OPTION_LANGUAGE, COMPILER_OPTION_MATRIX_LAYOUT_COLUMN,
-        COMPILER_OPTION_MATRIX_LAYOUT_ROW, COMPILER_OPTION_VALUE_INT, COMPILER_OPTION_VALUE_STRING,
-        K_DEFAULT_TARGET_FLAGS, K_SESSION_FLAGS_NONE, SLANG_ACCELERATION_STRUCTURE,
-        SLANG_API_VERSION, SLANG_BYTE_ADDRESS_BUFFER, SLANG_C_SOURCE, SLANG_CPP_HEADER,
-        SLANG_CPP_PYTORCH_BINDING, SLANG_CPP_SOURCE, SLANG_CUDA_HEADER, SLANG_CUDA_OBJECT_CODE,
-        SLANG_CUDA_SOURCE, SLANG_DXBC, SLANG_DXBC_ASM, SLANG_DXIL, SLANG_DXIL_ASM,
-        SLANG_E_CANNOT_OPEN, SLANG_E_INVALID_ARG, SLANG_E_INVALID_HANDLE, SLANG_E_NO_INTERFACE,
-        SLANG_E_NOT_AVAILABLE, SLANG_E_NOT_FOUND, SLANG_E_NOT_IMPLEMENTED, SLANG_E_OUT_OF_MEMORY,
-        SLANG_FAIL, SLANG_FLOATING_POINT_MODE_DEFAULT, SLANG_FLOATING_POINT_MODE_FAST,
-        SLANG_FLOATING_POINT_MODE_PRECISE, SLANG_GLSL, SLANG_GLSL_VULKAN_DEPRECATED,
+        COMPILER_OPTION_ENABLE_EFFECT_ANNOTATIONS,
+        COMPILER_OPTION_ENABLE_EXTENDED_HLSL_BACKWARDS_COMPATIBILITY,
+        COMPILER_OPTION_ENABLE_WARNING, COMPILER_OPTION_FLOATING_POINT_MODE,
+        COMPILER_OPTION_FORCE_C_LAYOUT, COMPILER_OPTION_FORCE_DX_LAYOUT,
+        COMPILER_OPTION_GENERATE_WHOLE_PROGRAM, COMPILER_OPTION_GLSL_FORCE_SCALAR_LAYOUT,
+        COMPILER_OPTION_HLSL_METHODS_MUTATING_BY_DEFAULT, COMPILER_OPTION_LANGUAGE,
+        COMPILER_OPTION_LANGUAGE_VERSION, COMPILER_OPTION_LINE_DIRECTIVE_MODE,
+        COMPILER_OPTION_MATRIX_LAYOUT_COLUMN, COMPILER_OPTION_MATRIX_LAYOUT_ROW,
+        COMPILER_OPTION_MINIMUM_SLANG_OPTIMIZATION, COMPILER_OPTION_NO_MANGLE,
+        COMPILER_OPTION_OBFUSCATE, COMPILER_OPTION_OPTIMIZATION,
+        COMPILER_OPTION_PRESERVE_PARAMETERS, COMPILER_OPTION_SKIP_SPIRV_VALIDATION,
+        COMPILER_OPTION_VALUE_INT, COMPILER_OPTION_VALUE_STRING,
+        COMPILER_OPTION_VULKAN_BIND_GLOBALS, COMPILER_OPTION_VULKAN_BIND_SHIFT,
+        COMPILER_OPTION_VULKAN_BIND_SHIFT_ALL, COMPILER_OPTION_VULKAN_EMIT_REFLECTION,
+        COMPILER_OPTION_VULKAN_INVERT_Y, COMPILER_OPTION_VULKAN_USE_DX_POSITION_W,
+        COMPILER_OPTION_VULKAN_USE_ENTRY_POINT_NAME, COMPILER_OPTION_VULKAN_USE_GL_LAYOUT,
+        COMPILER_OPTION_WARNING_LEVEL, COMPILER_OPTION_WARNINGS_AS_ERRORS,
+        COMPILER_OPTION_ZERO_INITIALIZE, K_DEFAULT_TARGET_FLAGS, K_SESSION_FLAGS_NONE,
+        SLANG_ACCELERATION_STRUCTURE, SLANG_API_VERSION, SLANG_BYTE_ADDRESS_BUFFER, SLANG_C_SOURCE,
+        SLANG_CPP_HEADER, SLANG_CPP_PYTORCH_BINDING, SLANG_CPP_SOURCE, SLANG_CUDA_HEADER,
+        SLANG_CUDA_OBJECT_CODE, SLANG_CUDA_SOURCE, SLANG_DEBUG_INFO_FORMAT_C7,
+        SLANG_DEBUG_INFO_FORMAT_COFF, SLANG_DEBUG_INFO_FORMAT_DEFAULT,
+        SLANG_DEBUG_INFO_FORMAT_DWARF, SLANG_DEBUG_INFO_FORMAT_PDB, SLANG_DEBUG_INFO_FORMAT_STABS,
+        SLANG_DEBUG_INFO_LEVEL_MAXIMAL, SLANG_DEBUG_INFO_LEVEL_MINIMAL,
+        SLANG_DEBUG_INFO_LEVEL_NONE, SLANG_DEBUG_INFO_LEVEL_STANDARD, SLANG_DXBC, SLANG_DXBC_ASM,
+        SLANG_DXIL, SLANG_DXIL_ASM, SLANG_E_CANNOT_OPEN, SLANG_E_INVALID_ARG,
+        SLANG_E_INVALID_HANDLE, SLANG_E_NO_INTERFACE, SLANG_E_NOT_AVAILABLE, SLANG_E_NOT_FOUND,
+        SLANG_E_NOT_IMPLEMENTED, SLANG_E_OUT_OF_MEMORY, SLANG_FAIL,
+        SLANG_FLOATING_POINT_MODE_DEFAULT, SLANG_FLOATING_POINT_MODE_FAST,
+        SLANG_FLOATING_POINT_MODE_PRECISE, SLANG_FP_DENORM_MODE_ANY, SLANG_FP_DENORM_MODE_FTZ,
+        SLANG_FP_DENORM_MODE_PRESERVE, SLANG_GLSL, SLANG_GLSL_VULKAN_DEPRECATED,
         SLANG_GLSL_VULKAN_ONE_DESC_DEPRECATED, SLANG_HLSL, SLANG_HOST_CPP_SOURCE,
         SLANG_HOST_EXECUTABLE, SLANG_HOST_HOST_CALLABLE, SLANG_HOST_LLVM_IR,
         SLANG_HOST_OBJECT_CODE, SLANG_HOST_SHARED_LIBRARY, SLANG_HOST_VM,
@@ -775,7 +879,9 @@ pub mod slang {
         SLANG_LINE_DIRECTIVE_MODE_SOURCE_MAP, SLANG_LINE_DIRECTIVE_MODE_STANDARD,
         SLANG_MATRIX_LAYOUT_COLUMN_MAJOR, SLANG_MATRIX_LAYOUT_MODE_UNKNOWN,
         SLANG_MATRIX_LAYOUT_ROW_MAJOR, SLANG_METAL, SLANG_METAL_LIB, SLANG_METAL_LIB_ASM,
-        SLANG_OBJECT_CODE, SLANG_OK, SLANG_PARAMETER_CATEGORY_CALLABLE_PAYLOAD,
+        SLANG_OBJECT_CODE, SLANG_OK, SLANG_OPTIMIZATION_LEVEL_DEFAULT,
+        SLANG_OPTIMIZATION_LEVEL_HIGH, SLANG_OPTIMIZATION_LEVEL_MAXIMAL,
+        SLANG_OPTIMIZATION_LEVEL_NONE, SLANG_PARAMETER_CATEGORY_CALLABLE_PAYLOAD,
         SLANG_PARAMETER_CATEGORY_CONSTANT_BUFFER, SLANG_PARAMETER_CATEGORY_COUNT,
         SLANG_PARAMETER_CATEGORY_COUNT_V1, SLANG_PARAMETER_CATEGORY_DESCRIPTOR_TABLE_SLOT,
         SLANG_PARAMETER_CATEGORY_EXISTENTIAL_OBJECT_PARAM,
@@ -832,7 +938,9 @@ pub mod slang {
         SLANG_TYPE_KIND_RESOURCE, SLANG_TYPE_KIND_SAMPLER_STATE, SLANG_TYPE_KIND_SCALAR,
         SLANG_TYPE_KIND_SHADER_STORAGE_BUFFER, SLANG_TYPE_KIND_SPECIALIZED, SLANG_TYPE_KIND_STRUCT,
         SLANG_TYPE_KIND_TEXTURE_BUFFER, SLANG_TYPE_KIND_VECTOR, SLANG_UNBOUNDED_SIZE,
-        SLANG_UNKNOWN_SIZE, SLANG_WGSL, SLANG_WGSL_SPIRV, SLANG_WGSL_SPIRV_ASM,
+        SLANG_UNKNOWN_SIZE, SLANG_WARNING_LEVEL_ALL, SLANG_WARNING_LEVEL_DEFAULT,
+        SLANG_WARNING_LEVEL_EXTRA, SLANG_WARNING_LEVEL_PEDANTIC, SLANG_WGSL, SLANG_WGSL_SPIRV,
+        SLANG_WGSL_SPIRV_ASM,
     };
     pub use super::{
         CompilerOptionEntry, CompilerOptionName, CompilerOptionValue, CompilerOptionValueKind,
@@ -840,17 +948,20 @@ pub mod slang {
         IComponentType, IEntryPoint, IGlobalSession, IModule, ISession, ISlangBlob,
         ISlangFileSystem, Module, PreprocessorMacroDesc, ProgramLayout, Session, SessionDesc,
         SessionFlags, SlangCompileRequest, SlangCompileTarget, SlangCompileTargetIntegral,
-        SlangDestroyUserDataFunc, SlangFileSystemDesc, SlangFloatingPointMode,
-        SlangFloatingPointModeIntegral, SlangGlobalSessionDesc, SlangInt, SlangInt32,
+        SlangDebugInfoFormat, SlangDebugInfoFormatIntegral, SlangDebugInfoLevel,
+        SlangDebugInfoLevelIntegral, SlangDestroyUserDataFunc, SlangFileSystemDesc,
+        SlangFloatingPointMode, SlangFloatingPointModeIntegral, SlangFpDenormalMode,
+        SlangFpDenormalModeIntegral, SlangGlobalSessionDesc, SlangInt, SlangInt32,
         SlangLayoutRules, SlangLineDirectiveMode, SlangLineDirectiveModeIntegral,
         SlangLoadFileFunc, SlangMatrixLayoutMode, SlangMatrixLayoutModeIntegral,
-        SlangParameterCategory, SlangPreprocessorMacroDesc, SlangProfileID, SlangProfileIDIntegral,
-        SlangProgramLayout, SlangReflection, SlangReflectionEntryPoint, SlangReflectionParameter,
-        SlangReflectionType, SlangReflectionTypeLayout, SlangReflectionVariable,
-        SlangReflectionVariableLayout, SlangResourceAccess, SlangResourceShape, SlangResult,
-        SlangScalarType, SlangSessionDesc, SlangSourceLanguage, SlangSourceLanguageIntegral,
-        SlangStage, SlangStageIntegral, SlangTargetDesc, SlangTargetFlags, SlangTypeKind,
-        SlangUInt, SlangUInt32, TargetDesc,
+        SlangOptimizationLevel, SlangOptimizationLevelIntegral, SlangParameterCategory,
+        SlangPreprocessorMacroDesc, SlangProfileID, SlangProfileIDIntegral, SlangProgramLayout,
+        SlangReflection, SlangReflectionEntryPoint, SlangReflectionParameter, SlangReflectionType,
+        SlangReflectionTypeLayout, SlangReflectionVariable, SlangReflectionVariableLayout,
+        SlangResourceAccess, SlangResourceShape, SlangResult, SlangScalarType, SlangSessionDesc,
+        SlangSourceLanguage, SlangSourceLanguageIntegral, SlangStage, SlangStageIntegral,
+        SlangTargetDesc, SlangTargetFlags, SlangTypeKind, SlangUInt, SlangUInt32,
+        SlangWarningLevel, SlangWarningLevelIntegral, TargetDesc,
     };
     pub use super::{
         slang_abi_version as abi_version, slang_blob_destroy as blob_destroy,

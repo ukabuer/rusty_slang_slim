@@ -647,6 +647,9 @@ impl TypeReflection {
     }
 
     /// Returns the number of elements in an array or vector type.
+    ///
+    /// Unbounded arrays return [`crate::SLANG_UNBOUNDED_SIZE`]; unknown counts
+    /// return [`crate::SLANG_UNKNOWN_SIZE`].
     pub fn get_element_count(&self) -> usize {
         unsafe { sys::slang_reflection_type_get_element_count(self.raw.as_ptr()) }
     }
@@ -740,11 +743,16 @@ impl TypeLayoutReflection {
     }
 
     /// Returns the size in the requested parameter category.
+    ///
+    /// Unbounded sizes return [`crate::SLANG_UNBOUNDED_SIZE`]; unknown sizes
+    /// return [`crate::SLANG_UNKNOWN_SIZE`].
     pub fn get_size(&self, category: ParameterCategory) -> usize {
         unsafe { sys::slang_reflection_type_layout_get_size(self.raw.as_ptr(), category.as_raw()) }
     }
 
     /// Returns the stride in the requested parameter category.
+    ///
+    /// May return [`crate::SLANG_UNBOUNDED_SIZE`] or [`crate::SLANG_UNKNOWN_SIZE`].
     pub fn get_stride(&self, category: ParameterCategory) -> usize {
         unsafe {
             sys::slang_reflection_type_layout_get_stride(self.raw.as_ptr(), category.as_raw())
@@ -917,6 +925,8 @@ impl VariableLayoutReflection {
     }
 
     /// Returns the offset in the requested parameter category.
+    ///
+    /// May return [`crate::SLANG_UNKNOWN_SIZE`] when the offset is not known.
     pub fn get_offset(&self, category: ParameterCategory) -> usize {
         unsafe {
             sys::slang_reflection_variable_layout_get_offset(self.raw.as_ptr(), category.as_raw())
@@ -924,6 +934,8 @@ impl VariableLayoutReflection {
     }
 
     /// Returns the register space/set in the requested parameter category.
+    ///
+    /// May return [`crate::SLANG_UNKNOWN_SIZE`] when the space is not known.
     pub fn get_space(&self, category: ParameterCategory) -> usize {
         unsafe {
             sys::slang_reflection_variable_layout_get_space(self.raw.as_ptr(), category.as_raw())
@@ -950,6 +962,10 @@ impl VariableLayoutReflection {
     }
 
     /// Returns the register/binding index for a shader parameter.
+    ///
+    /// Mirrors upstream `spReflectionParameter_GetBindingIndex`, which narrows
+    /// `size_t` to `u32` (so an unknown index is `u32::MAX - 1`). Use
+    /// [`Self::get_offset`] to preserve full `usize` sentinel width.
     pub fn get_binding_index(&self) -> u32 {
         unsafe {
             sys::slang_reflection_parameter_get_binding_index(
@@ -959,6 +975,10 @@ impl VariableLayoutReflection {
     }
 
     /// Returns the register space/set for a shader parameter.
+    ///
+    /// Mirrors upstream `spReflectionParameter_GetBindingSpace`, which narrows
+    /// `size_t` to `u32` (so an unknown space is `u32::MAX - 1`). Use
+    /// [`Self::get_space`] to preserve full `usize` sentinel width.
     pub fn get_binding_space(&self) -> u32 {
         unsafe {
             sys::slang_reflection_parameter_get_binding_space(

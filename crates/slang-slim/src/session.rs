@@ -11,8 +11,9 @@ use crate::{
     component::{ComponentType, CompositeComponentType, Module},
     error::{finish_handle, is_success},
     types::{
-        CompileTarget, CompilerOptionName, FloatingPointMode, LanguageVersion, LineDirectiveMode,
-        MatrixLayoutMode, ProfileId, SessionFlags, SourceLanguage, TargetFlags,
+        CompileTarget, CompilerOptionName, DebugInfoFormat, DebugInfoLevel, FloatingPointMode,
+        FpDenormalMode, LanguageVersion, LineDirectiveMode, MatrixLayoutMode, OptimizationLevel,
+        ProfileId, SessionFlags, SourceLanguage, TargetFlags, VulkanRegisterClass, WarningLevel,
     },
     vfs::FileSystem,
 };
@@ -91,6 +92,150 @@ impl CompilerOption {
     /// Explicitly selects the input source language dialect.
     pub fn language(language: SourceLanguage) -> Self {
         Self::int(CompilerOptionName::LANGUAGE, language.as_raw())
+    }
+
+    /// Selects the Slang language version.
+    pub fn language_version(version: LanguageVersion) -> Self {
+        Self::int(
+            CompilerOptionName::LANGUAGE_VERSION,
+            version.as_raw() as i32,
+        )
+    }
+
+    /// Sets the compiler optimization level.
+    pub fn optimization(level: OptimizationLevel) -> Self {
+        Self::int(CompilerOptionName::OPTIMIZATION, level.as_raw() as i32)
+    }
+
+    /// Sets the emitted debug information level.
+    pub fn debug_information(level: DebugInfoLevel) -> Self {
+        Self::int(CompilerOptionName::DEBUG_INFORMATION, level.as_raw() as i32)
+    }
+
+    /// Sets the emitted debug information format.
+    ///
+    /// Mirrors upstream `CompilerOptionName::DebugInformationFormat`; in this
+    /// slim session/component API it may have no effect because direct SPIR-V
+    /// and source targets do not switch separate debug container formats here.
+    pub fn debug_information_format(format: DebugInfoFormat) -> Self {
+        Self::int(
+            CompilerOptionName::DEBUG_INFORMATION_FORMAT,
+            format.as_raw() as i32,
+        )
+    }
+
+    /// Sets the floating-point code-generation mode.
+    pub fn floating_point_mode(mode: FloatingPointMode) -> Self {
+        Self::int(
+            CompilerOptionName::FLOATING_POINT_MODE,
+            mode.as_raw() as i32,
+        )
+    }
+
+    /// Sets the FP16 denormal handling mode.
+    pub fn denormal_mode_fp16(mode: FpDenormalMode) -> Self {
+        Self::int(CompilerOptionName::DENORMAL_MODE_FP16, mode.as_raw() as i32)
+    }
+
+    /// Sets the FP32 denormal handling mode.
+    pub fn denormal_mode_fp32(mode: FpDenormalMode) -> Self {
+        Self::int(CompilerOptionName::DENORMAL_MODE_FP32, mode.as_raw() as i32)
+    }
+
+    /// Sets the FP64 denormal handling mode.
+    pub fn denormal_mode_fp64(mode: FpDenormalMode) -> Self {
+        Self::int(CompilerOptionName::DENORMAL_MODE_FP64, mode.as_raw() as i32)
+    }
+
+    /// Sets the line-directive mode for emitted source targets.
+    pub fn line_directive_mode(mode: LineDirectiveMode) -> Self {
+        Self::int(
+            CompilerOptionName::LINE_DIRECTIVE_MODE,
+            mode.as_raw() as i32,
+        )
+    }
+
+    /// Enables a compiler warning group (may be passed multiple times).
+    pub fn warning_level(level: WarningLevel) -> Self {
+        Self::int(CompilerOptionName::WARNING_LEVEL, level.as_raw())
+    }
+
+    /// Treats the given comma-separated diagnostic names/IDs (or `"all"`) as errors.
+    pub fn warnings_as_errors(warnings: impl Into<String>) -> Self {
+        Self::string(CompilerOptionName::WARNINGS_AS_ERRORS, warnings)
+    }
+
+    /// Disables the given comma-separated diagnostic names or numeric ID strings.
+    pub fn disable_warnings(warnings: impl Into<String>) -> Self {
+        Self::string(CompilerOptionName::DISABLE_WARNINGS, warnings)
+    }
+
+    /// Enables a single diagnostic warning by name or numeric ID string.
+    pub fn enable_warning(warning: impl Into<String>) -> Self {
+        Self::string(CompilerOptionName::ENABLE_WARNING, warning)
+    }
+
+    /// Disables a single diagnostic warning by name or numeric ID string.
+    pub fn disable_warning(warning: impl Into<String>) -> Self {
+        Self::string(CompilerOptionName::DISABLE_WARNING, warning)
+    }
+
+    /// Requests a target capability by name (for example `"spirv_1_5"`).
+    ///
+    /// Pass one option entry per capability rather than `+`-joined CLI syntax.
+    pub fn capability(name: impl Into<String>) -> Self {
+        Self::string(CompilerOptionName::CAPABILITY, name)
+    }
+
+    /// Shifts Vulkan bindings for one HLSL register class in a specific descriptor set
+    /// (`-fvk-{u|s|t|b}-shift <shift> <set>`).
+    ///
+    /// Returns [`Error::status`] == `SLANG_E_INVALID_ARG` if `set` exceeds 24 bits
+    /// (`0x00FF_FFFF`) or `shift == i32::MIN` (reserved by Slang's layout options).
+    pub fn vulkan_bind_shift(
+        register_class: VulkanRegisterClass,
+        set: u32,
+        shift: i32,
+    ) -> Result<Self> {
+        if set > 0x00FF_FFFF || shift == i32::MIN {
+            return Err(Error::invalid_argument());
+        }
+        let packed = ((u32::from(register_class.as_raw())) << 24) | set;
+        Ok(Self::int_pair(
+            CompilerOptionName::VULKAN_BIND_SHIFT,
+            packed as i32,
+            shift,
+        ))
+    }
+
+    /// Shifts Vulkan bindings for one HLSL register class across all descriptor sets
+    /// (`-fvk-{u|s|t|b}-shift <shift> all`).
+    ///
+    /// Per-set [`Self::vulkan_bind_shift`] entries take precedence over this option.
+    /// Returns [`Error::status`] == `SLANG_E_INVALID_ARG` if `shift == i32::MIN`.
+    pub fn vulkan_bind_shift_all(register_class: VulkanRegisterClass, shift: i32) -> Result<Self> {
+        if shift == i32::MIN {
+            return Err(Error::invalid_argument());
+        }
+        Ok(Self::int_pair(
+            CompilerOptionName::VULKAN_BIND_SHIFT_ALL,
+            i32::from(register_class.as_raw()),
+            shift,
+        ))
+    }
+
+    /// Binds global uniform parameters to a specific Vulkan `(binding, set)`
+    /// (`-fvk-bind-globals <binding> <set>`).
+    ///
+    /// Returns [`Error::status`] == `SLANG_E_INVALID_ARG` if either index exceeds `i32::MAX`.
+    pub fn vulkan_bind_globals(binding: u32, set: u32) -> Result<Self> {
+        let binding = i32::try_from(binding).map_err(|_| Error::invalid_argument())?;
+        let set = i32::try_from(set).map_err(|_| Error::invalid_argument())?;
+        Ok(Self::int_pair(
+            CompilerOptionName::VULKAN_BIND_GLOBALS,
+            binding,
+            set,
+        ))
     }
 
     /// Creates a string compiler option.

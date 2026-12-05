@@ -51,7 +51,9 @@ pub use sys::{
     SLANG_E_OUT_OF_MEMORY, SLANG_FAIL, SLANG_OK, SLANG_PARAMETER_CATEGORY_COUNT,
     SLANG_PARAMETER_CATEGORY_COUNT_V1, SLANG_SOURCE_LANGUAGE_COUNT_OF, SLANG_STAGE_COUNT,
     SLANG_TARGET_COUNT_OF, SLANG_TYPE_KIND_COUNT, SLANG_UNBOUNDED_SIZE, SLANG_UNKNOWN_SIZE,
-    SlangCompileTargetIntegral, SlangFloatingPointModeIntegral, SlangInt, SlangInt32,
-    SlangLineDirectiveModeIntegral, SlangMatrixLayoutModeIntegral, SlangProfileIDIntegral,
-    SlangResult, SlangSourceLanguageIntegral, SlangStageIntegral, SlangUInt, SlangUInt32,
+    SlangCompileTargetIntegral, SlangDebugInfoFormatIntegral, SlangDebugInfoLevelIntegral,
+    SlangFloatingPointModeIntegral, SlangFpDenormalModeIntegral, SlangInt, SlangInt32,
+    SlangLineDirectiveModeIntegral, SlangMatrixLayoutModeIntegral, SlangOptimizationLevelIntegral,
+    SlangProfileIDIntegral, SlangResult, SlangSourceLanguageIntegral, SlangStageIntegral,
+    SlangUInt, SlangUInt32, SlangWarningLevelIntegral,
 };

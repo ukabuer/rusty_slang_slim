@@ -1,9 +1,11 @@
 #![cfg(feature = "native")]
 
 use slang_slim::{
-    CompilerOption, FileSystem, GlobalSession, SLANG_E_NOT_FOUND, SLANG_LAYOUT_RULES_DEFAULT,
+    CompilerOption, CompilerOptionName, DebugInfoLevel, FileSystem, FpDenormalMode, GlobalSession,
+    OptimizationLevel, SLANG_E_NOT_FOUND, SLANG_LAYOUT_RULES_DEFAULT,
     SLANG_PARAMETER_CATEGORY_UNIFORM, SLANG_SPIRV, SLANG_STAGE_COMPUTE, SLANG_STAGE_FRAGMENT,
     SLANG_STAGE_VERTEX, SLANG_TYPE_KIND_STRUCT, SessionDesc, SourceLanguage, TargetDesc,
+    VulkanRegisterClass, WarningLevel,
 };
 #[cfg(not(target_os = "android"))]
 use slang_slim::{SLANG_HLSL, SLANG_METAL};
@@ -106,8 +108,18 @@ fn safe_wrapper_follows_slang_component_flow() -> Result<(), Box<dyn std::error:
         #[cfg(not(target_os = "android"))]
         session_desc.add_target(TargetDesc::new(SLANG_HLSL, hlsl_profile));
 
+        let mut spirv_target = TargetDesc::new(SLANG_SPIRV, spirv_profile);
+        spirv_target
+            .add_compiler_option(CompilerOption::optimization(OptimizationLevel::HIGH))
+            .add_compiler_option(CompilerOption::debug_information(DebugInfoLevel::NONE))
+            .add_compiler_option(CompilerOption::denormal_mode_fp32(FpDenormalMode::FTZ))
+            .add_compiler_option(CompilerOption::int(
+                CompilerOptionName::VULKAN_USE_ENTRY_POINT_NAME,
+                1,
+            ));
         session_desc
-            .add_target(TargetDesc::new(SLANG_SPIRV, spirv_profile))
+            .add_compiler_option(CompilerOption::warning_level(WarningLevel::ALL))
+            .add_target(spirv_target)
             .set_file_system(&file_system);
 
         #[cfg(not(target_os = "android"))]
@@ -234,5 +246,88 @@ fn safe_wrapper_follows_slang_component_flow() -> Result<(), Box<dyn std::error:
         assert!(!code.value.is_empty());
     }
 
+    Ok(())
+}
+
+#[test]
+fn vulkan_bind_shift_options_affect_spirv_reflection() -> Result<(), Box<dyn std::error::Error>> {
+    const SHIFT_SOURCE: &[u8] = br#"
+uniform float4 global_scale;
+
+cbuffer Params : register(b0, space2)
+{
+    float4 tint;
+};
+
+Texture2D<float4> tex : register(t1, space0);
+SamplerState samp : register(s0, space0);
+RWStructuredBuffer<float4> out_buf : register(u2, space0);
+
+[shader("compute")]
+[numthreads(1, 1, 1)]
+void main(uint3 tid : SV_DispatchThreadID)
+{
+    out_buf[tid.x] = tex.SampleLevel(samp, float2(0.0, 0.0), 0.0) * global_scale + tint;
+}
+"#;
+
+    let global = GlobalSession::new()?;
+    let spirv_profile = global
+        .find_profile("spirv_1_3")
+        .expect("missing SPIR-V profile");
+
+    let mut target = TargetDesc::new(SLANG_SPIRV, spirv_profile);
+    target
+        .add_compiler_option(CompilerOption::vulkan_bind_globals(5, 1)?)
+        .add_compiler_option(CompilerOption::vulkan_bind_shift(
+            VulkanRegisterClass::ConstantBuffer,
+            2,
+            10,
+        )?)
+        .add_compiler_option(CompilerOption::vulkan_bind_shift_all(
+            VulkanRegisterClass::ShaderResource,
+            20,
+        )?)
+        .add_compiler_option(CompilerOption::vulkan_bind_shift(
+            VulkanRegisterClass::Sampler,
+            0,
+            30,
+        )?)
+        .add_compiler_option(CompilerOption::vulkan_bind_shift(
+            VulkanRegisterClass::UnorderedAccess,
+            0,
+            40,
+        )?);
+
+    let mut session_desc = SessionDesc::new();
+    session_desc.add_target(target);
+    let session = global.create_session(&session_desc)?;
+    let module = session
+        .load_module_from_source("vk_shift", "vk_shift.hlsl", SHIFT_SOURCE)?
+        .value;
+    let entry = module.find_and_check_entry_point("main", SLANG_STAGE_COMPUTE)?;
+    let composite = session.create_composite_component_type([&entry.value])?;
+    let linked = composite.value.link()?;
+    let layout = linked.value.get_layout(0)?.value;
+
+    let mut bindings = std::collections::BTreeMap::new();
+    for param in layout.parameters() {
+        if let Some(name) = param.get_variable().and_then(|var| var.get_name()) {
+            bindings.insert(name, (param.get_binding_space(), param.get_binding_index()));
+        }
+    }
+
+    assert_eq!(bindings.get("Params"), Some(&(2, 10)));
+    assert_eq!(bindings.get("tex"), Some(&(0, 21)));
+    assert_eq!(bindings.get("samp"), Some(&(0, 30)));
+    assert_eq!(bindings.get("out_buf"), Some(&(0, 42)));
+
+    let globals = layout
+        .get_global_params_var_layout()
+        .expect("global params layout missing");
+    assert_eq!(
+        (globals.get_binding_space(), globals.get_binding_index()),
+        (1, 5)
+    );
     Ok(())
 }

@@ -79,10 +79,91 @@ static_assert(static_cast<int32_t>(slang::CompilerOptionName::MatrixLayoutColumn
               COMPILER_OPTION_MATRIX_LAYOUT_COLUMN);
 static_assert(static_cast<int32_t>(slang::CompilerOptionName::MatrixLayoutRow) ==
               COMPILER_OPTION_MATRIX_LAYOUT_ROW);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::ZeroInitialize) ==
+              COMPILER_OPTION_ZERO_INITIALIZE);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::WarningsAsErrors) ==
+              COMPILER_OPTION_WARNINGS_AS_ERRORS);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DisableWarnings) ==
+              COMPILER_OPTION_DISABLE_WARNINGS);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::EnableWarning) ==
+              COMPILER_OPTION_ENABLE_WARNING);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DisableWarning) ==
+              COMPILER_OPTION_DISABLE_WARNING);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::SkipSPIRVValidation) ==
+              COMPILER_OPTION_SKIP_SPIRV_VALIDATION);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::MinimumSlangOptimization) ==
+              COMPILER_OPTION_MINIMUM_SLANG_OPTIMIZATION);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::PreserveParameters) ==
+              COMPILER_OPTION_PRESERVE_PARAMETERS);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::Capability) ==
+              COMPILER_OPTION_CAPABILITY);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DefaultImageFormatUnknown) ==
+              COMPILER_OPTION_DEFAULT_IMAGE_FORMAT_UNKNOWN);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::FloatingPointMode) ==
+              COMPILER_OPTION_FLOATING_POINT_MODE);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DebugInformation) ==
+              COMPILER_OPTION_DEBUG_INFORMATION);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::LineDirectiveMode) ==
+              COMPILER_OPTION_LINE_DIRECTIVE_MODE);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::Optimization) ==
+              COMPILER_OPTION_OPTIMIZATION);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::Obfuscate) ==
+              COMPILER_OPTION_OBFUSCATE);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanBindShift) ==
+              COMPILER_OPTION_VULKAN_BIND_SHIFT);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanBindGlobals) ==
+              COMPILER_OPTION_VULKAN_BIND_GLOBALS);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanInvertY) ==
+              COMPILER_OPTION_VULKAN_INVERT_Y);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanUseDxPositionW) ==
+              COMPILER_OPTION_VULKAN_USE_DX_POSITION_W);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanUseEntryPointName) ==
+              COMPILER_OPTION_VULKAN_USE_ENTRY_POINT_NAME);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanUseGLLayout) ==
+              COMPILER_OPTION_VULKAN_USE_GL_LAYOUT);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanEmitReflection) ==
+              COMPILER_OPTION_VULKAN_EMIT_REFLECTION);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::GLSLForceScalarLayout) ==
+              COMPILER_OPTION_GLSL_FORCE_SCALAR_LAYOUT);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::EnableEffectAnnotations) ==
+              COMPILER_OPTION_ENABLE_EFFECT_ANNOTATIONS);
 static_assert(static_cast<int32_t>(slang::CompilerOptionName::EmitSpirvDirectly) ==
               COMPILER_OPTION_EMIT_SPIRV_DIRECTLY);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::NoMangle) ==
+              COMPILER_OPTION_NO_MANGLE);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::AllowGLSL) ==
+              COMPILER_OPTION_ALLOW_GLSL);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::BindlessSpaceIndex) ==
+              COMPILER_OPTION_BINDLESS_SPACE_INDEX);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::LanguageVersion) ==
+              COMPILER_OPTION_LANGUAGE_VERSION);
 static_assert(static_cast<int32_t>(slang::CompilerOptionName::EmitReflectionJSON) ==
               COMPILER_OPTION_EMIT_REFLECTION_JSON);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DebugInformationFormat) ==
+              COMPILER_OPTION_DEBUG_INFORMATION_FORMAT);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::VulkanBindShiftAll) ==
+              COMPILER_OPTION_VULKAN_BIND_SHIFT_ALL);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::GenerateWholeProgram) ==
+              COMPILER_OPTION_GENERATE_WHOLE_PROGRAM);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::ForceDXLayout) ==
+              COMPILER_OPTION_FORCE_DX_LAYOUT);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DenormalModeFp16) ==
+              COMPILER_OPTION_DENORMAL_MODE_FP16);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DenormalModeFp32) ==
+              COMPILER_OPTION_DENORMAL_MODE_FP32);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DenormalModeFp64) ==
+              COMPILER_OPTION_DENORMAL_MODE_FP64);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::ForceCLayout) ==
+              COMPILER_OPTION_FORCE_C_LAYOUT);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::WarningLevel) ==
+              COMPILER_OPTION_WARNING_LEVEL);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::DebugInfoIncludeSource) ==
+              COMPILER_OPTION_DEBUG_INFO_INCLUDE_SOURCE);
+static_assert(
+    static_cast<int32_t>(slang::CompilerOptionName::EnableExtendedHLSLBackwardsCompatibility) ==
+    COMPILER_OPTION_ENABLE_EXTENDED_HLSL_BACKWARDS_COMPATIBILITY);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::HLSLMethodsMutatingByDefault) ==
+              COMPILER_OPTION_HLSL_METHODS_MUTATING_BY_DEFAULT);
 
 static_assert(SLANG_API_VERSION == 0);
 static_assert(SLANG_LANGUAGE_VERSION_UNKNOWN == 0);
@@ -115,6 +196,10 @@ static_assert(SLANG_FLOATING_POINT_MODE_DEFAULT == 0);
 static_assert(SLANG_FLOATING_POINT_MODE_FAST == 1);
 static_assert(SLANG_FLOATING_POINT_MODE_PRECISE == 2);
 
+static_assert(SLANG_FP_DENORM_MODE_ANY == 0);
+static_assert(SLANG_FP_DENORM_MODE_PRESERVE == 1);
+static_assert(SLANG_FP_DENORM_MODE_FTZ == 2);
+
 static_assert(SLANG_LINE_DIRECTIVE_MODE_DEFAULT == 0);
 static_assert(SLANG_LINE_DIRECTIVE_MODE_NONE == 1);
 static_assert(SLANG_LINE_DIRECTIVE_MODE_STANDARD == 2);
@@ -124,6 +209,28 @@ static_assert(SLANG_LINE_DIRECTIVE_MODE_SOURCE_MAP == 4);
 static_assert(SLANG_MATRIX_LAYOUT_MODE_UNKNOWN == 0);
 static_assert(SLANG_MATRIX_LAYOUT_ROW_MAJOR == 1);
 static_assert(SLANG_MATRIX_LAYOUT_COLUMN_MAJOR == 2);
+
+static_assert(SLANG_DEBUG_INFO_LEVEL_NONE == 0);
+static_assert(SLANG_DEBUG_INFO_LEVEL_MINIMAL == 1);
+static_assert(SLANG_DEBUG_INFO_LEVEL_STANDARD == 2);
+static_assert(SLANG_DEBUG_INFO_LEVEL_MAXIMAL == 3);
+
+static_assert(SLANG_DEBUG_INFO_FORMAT_DEFAULT == 0);
+static_assert(SLANG_DEBUG_INFO_FORMAT_C7 == 1);
+static_assert(SLANG_DEBUG_INFO_FORMAT_PDB == 2);
+static_assert(SLANG_DEBUG_INFO_FORMAT_STABS == 3);
+static_assert(SLANG_DEBUG_INFO_FORMAT_COFF == 4);
+static_assert(SLANG_DEBUG_INFO_FORMAT_DWARF == 5);
+
+static_assert(SLANG_OPTIMIZATION_LEVEL_NONE == 0);
+static_assert(SLANG_OPTIMIZATION_LEVEL_DEFAULT == 1);
+static_assert(SLANG_OPTIMIZATION_LEVEL_HIGH == 2);
+static_assert(SLANG_OPTIMIZATION_LEVEL_MAXIMAL == 3);
+
+static_assert(SLANG_WARNING_LEVEL_DEFAULT == 0);
+static_assert(SLANG_WARNING_LEVEL_ALL == 1);
+static_assert(SLANG_WARNING_LEVEL_EXTRA == 2);
+static_assert(SLANG_WARNING_LEVEL_PEDANTIC == 3);
 
 static_assert(SLANG_STAGE_NONE == 0);
 static_assert(SLANG_STAGE_VERTEX == 1);
