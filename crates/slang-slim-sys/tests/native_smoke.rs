@@ -7,13 +7,12 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use slang_slim_sys::{
     ABI_VERSION, FileSystem, IBlob, K_DEFAULT_TARGET_FLAGS, Module, ProgramLayout,
-    SLANG_C_API_ABI_VERSION, SLANG_E_INVALID_ARG, SLANG_E_NOT_FOUND, SLANG_HLSL,
-    SLANG_LANGUAGE_VERSION_2025, SLANG_LAYOUT_RULES_DEFAULT, SLANG_METAL, SLANG_PROFILE_UNKNOWN,
-    SLANG_SPIRV, SLANG_STAGE_COMPUTE, SLANG_STAGE_FRAGMENT, SLANG_STAGE_VERTEX,
-    SLANG_TYPE_KIND_STRUCT, Session, SlangCompileTarget, SlangFileSystemDesc,
-    SlangGlobalSessionDesc, SlangLoadFileFunc, SlangResult, SlangSessionDesc, SlangStage,
-    SlangTargetDesc, slang_abi_version, slang_blob_destroy, slang_blob_get_buffer_pointer,
-    slang_blob_get_buffer_size, slang_component_type_destroy,
+    SLANG_C_API_ABI_VERSION, SLANG_E_INVALID_ARG, SLANG_E_NOT_FOUND, SLANG_LANGUAGE_VERSION_2025,
+    SLANG_LAYOUT_RULES_DEFAULT, SLANG_PROFILE_UNKNOWN, SLANG_SPIRV, SLANG_STAGE_COMPUTE,
+    SLANG_STAGE_FRAGMENT, SLANG_STAGE_VERTEX, SLANG_TYPE_KIND_STRUCT, Session, SlangCompileTarget,
+    SlangFileSystemDesc, SlangGlobalSessionDesc, SlangLoadFileFunc, SlangResult, SlangSessionDesc,
+    SlangStage, SlangTargetDesc, slang_abi_version, slang_blob_destroy,
+    slang_blob_get_buffer_pointer, slang_blob_get_buffer_size, slang_component_type_destroy,
     slang_component_type_get_entry_point_code, slang_component_type_get_layout,
     slang_component_type_link, slang_create_blob, slang_create_global_session,
     slang_file_system_create, slang_file_system_destroy, slang_global_session_create_session,
@@ -32,6 +31,8 @@ use slang_slim_sys::{
     slang_reflection_type_layout_get_size, slang_session_create_composite_component_type,
     slang_session_destroy, slang_session_load_module_from_source,
 };
+#[cfg(not(target_os = "android"))]
+use slang_slim_sys::{SLANG_HLSL, SLANG_METAL};
 
 static SHARED_SOURCE: &[u8] = b"float4 shared_tint() { return float4(1.0, 0.75, 0.5, 1.0); }\n";
 
@@ -183,6 +184,7 @@ fn slang_c_api_is_callable_from_rust() {
             structure_size: size_of::<SlangFileSystemDesc>(),
             load_file: Some(load_shared_blob as SlangLoadFileFunc),
             load_file_user_data: raw_callback_user,
+            destroy_user_data: None,
         };
         let mut file_system = ptr::null_mut::<FileSystem>();
         raw_assert_success(

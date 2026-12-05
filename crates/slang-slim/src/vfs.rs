@@ -1,15 +1,14 @@
 use std::{
-    any::Any,
     ffi::{CStr, c_char, c_void},
+    fmt,
     panic::{AssertUnwindSafe, catch_unwind},
     ptr,
     rc::Rc,
-    sync::Arc,
 };
 
 use slang_slim_sys as sys;
 
-use crate::{Error, Result, error::RawBlob};
+use crate::{Blob, Error, Result};
 
 /// A synchronous virtual file system used by Slang while loading modules.
 ///
@@ -32,28 +31,25 @@ where
 
 /// A native Slang file-system adapter backed by a Rust [`VirtualFileSystem`].
 ///
-/// Cloning this value shares one native adapter and one callback state. The
-/// callback state is retained by sessions created with this file system, so
-/// the Rust implementation may be dropped by the caller immediately after
-/// session creation, just like Slang's own COM-style file-system objects.
+/// Cloning this value shares one native adapter. Ownership of the callback
+/// state is transferred into the native adapter's COM lifetime, so it stays
+/// alive until Slang releases the final COM reference to the adapter.
 #[derive(Clone)]
 pub struct FileSystem {
     pub(crate) inner: Rc<FileSystemInner>,
 }
 
-pub(crate) struct FileSystemInner {
-    raw: ptr::NonNull<sys::ISlangFileSystem>,
-    // This trait object deliberately owns the callback state independently of
-    // the native handle. Slang does not know how to retain Rust user data.
-    pub(crate) state: Arc<dyn VfsKeepAlive>,
+impl fmt::Debug for FileSystem {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("FileSystem")
+            .field("raw", &self.inner.raw)
+            .finish()
+    }
 }
 
-/// Private type-erased owner used to keep generic callback state alive.
-pub(crate) trait VfsKeepAlive: Any + Send + Sync {}
-impl<T: Any + Send + Sync> VfsKeepAlive for T {}
-
-struct CallbackState<F> {
-    filesystem: F,
+pub(crate) struct FileSystemInner {
+    raw: ptr::NonNull<sys::ISlangFileSystem>,
 }
 
 impl FileSystem {
@@ -62,26 +58,29 @@ impl FileSystem {
     where
         F: VirtualFileSystem,
     {
-        let state = Arc::new(CallbackState { filesystem });
-        let user_data = Arc::as_ptr(&state).cast_mut().cast::<c_void>();
+        let user_data = Box::into_raw(Box::new(filesystem)).cast::<c_void>();
         let desc = sys::SlangFileSystemDesc {
             structure_size: std::mem::size_of::<sys::SlangFileSystemDesc>(),
             load_file: Some(load_file_callback::<F>),
             load_file_user_data: user_data,
+            destroy_user_data: Some(destroy_user_data_callback::<F>),
         };
 
         let mut raw = ptr::null_mut();
         let status = unsafe { sys::slang_file_system_create(&desc, &mut raw) };
-        if status < 0 {
-            return Err(Error::from_status(status));
-        }
-        let Some(raw) = ptr::NonNull::new(raw) else {
-            return Err(Error::from_status(sys::SLANG_FAIL));
+        let Some(raw) = (status >= 0).then(|| ptr::NonNull::new(raw)).flatten() else {
+            unsafe {
+                drop(Box::from_raw(user_data.cast::<F>()));
+            }
+            return Err(Error::from_status(if status < 0 {
+                status
+            } else {
+                sys::SLANG_FAIL
+            }));
         };
 
-        let state: Arc<dyn VfsKeepAlive> = state;
         Ok(Self {
-            inner: Rc::new(FileSystemInner { raw, state }),
+            inner: Rc::new(FileSystemInner { raw }),
         })
     }
 
@@ -92,11 +91,23 @@ impl FileSystem {
 
 impl Drop for FileSystemInner {
     fn drop(&mut self) {
-        // Keep `state` alive until after the native adapter has been released:
-        // a release may synchronously finish work that can invoke the
-        // callback.
+        // Releasing the native COM adapter decrements its reference count; once
+        // Slang drops the final reference, `destroy_user_data_callback` frees
+        // the boxed `VirtualFileSystem`.
         unsafe { sys::slang_file_system_destroy(self.raw.as_ptr()) };
     }
+}
+
+unsafe extern "C" fn destroy_user_data_callback<F>(user_data: *mut c_void)
+where
+    F: VirtualFileSystem,
+{
+    if user_data.is_null() {
+        return;
+    }
+    let _ = catch_unwind(AssertUnwindSafe(|| unsafe {
+        drop(Box::from_raw(user_data.cast::<F>()));
+    }));
 }
 
 unsafe extern "C" fn load_file_callback<F>(
@@ -121,14 +132,11 @@ where
             Ok(path) => path,
             Err(_) => return Err(sys::SLANG_E_INVALID_ARG),
         };
-        let state = unsafe { &*(user_data.cast::<CallbackState<F>>()) };
-        let bytes = state.filesystem.load_file(path)?;
-        let blob = RawBlob::new(&bytes).map_err(|error| error.status())?;
-        let raw = blob.as_ptr();
-        // Transfer the one native reference created by RawBlob to Slang.
-        std::mem::forget(blob);
+        let filesystem = unsafe { &*(user_data.cast::<F>()) };
+        let bytes = filesystem.load_file(path)?;
+        let blob = Blob::from_bytes(&bytes).map_err(|error| error.status())?;
         unsafe {
-            *out_blob = raw;
+            *out_blob = blob.into_raw();
         }
         Ok(sys::SLANG_OK)
     }));
@@ -148,10 +156,7 @@ mod tests {
     type Loader = fn(&str) -> std::result::Result<Vec<u8>, sys::SlangResult>;
 
     fn invoke(loader: Loader, path: &CString) -> (sys::SlangResult, *mut sys::ISlangBlob) {
-        let state = CallbackState { filesystem: loader };
-        let user_data = (&state as *const CallbackState<Loader>)
-            .cast_mut()
-            .cast::<c_void>();
+        let user_data = (&loader as *const Loader).cast_mut().cast::<c_void>();
         let mut blob = ptr::null_mut();
         let status = unsafe { load_file_callback::<Loader>(user_data, path.as_ptr(), &mut blob) };
         (status, blob)

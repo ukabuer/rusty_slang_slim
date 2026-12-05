@@ -7,6 +7,7 @@ pub struct NativeManifest {
     pub version: String,
     pub abi_version: u32,
     pub target: String,
+    pub android_ndk_version: Option<String>,
     pub link: LinkManifest,
     pub files: Vec<FileManifest>,
 }
@@ -43,6 +44,7 @@ impl NativeManifest {
             version: fields.required("version", Value::string)?,
             abi_version: fields.required("abi_version", Value::integer)?,
             target: fields.required("target", Value::string)?,
+            android_ndk_version: fields.optional_string("android_ndk_version")?,
             link: fields.required("link", LinkManifest::parse)?,
             files: fields.required("files", |value| value.array(FileManifest::parse))?,
         })

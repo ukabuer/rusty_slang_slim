@@ -17,9 +17,10 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{BufReader, Read, Write};
 use std::path::{Component, Path, PathBuf};
 use std::process::{Command, Output};
+use std::time::UNIX_EPOCH;
 
 const MANIFEST_SCHEMA_VERSION: u32 = 1;
-const ABI_VERSION: u32 = 1;
+const ABI_VERSION: u32 = 2;
 const SUPPORTED_TARGETS: [&str; 2] = ["x86_64-pc-windows-msvc", "aarch64-linux-android"];
 const MERGED_LIBRARY_NAME: &str = "slang-slim";
 const DEFAULT_RELEASE_BASE_URL: &str =
@@ -37,6 +38,13 @@ const ENV_DISABLE_DOWNLOAD: &str = "SLANG_SLIM_DISABLE_DOWNLOAD";
 const ENV_ANDROID_NDK_HOME: &str = "ANDROID_NDK_HOME";
 const ENV_ANDROID_NDK_ROOT: &str = "ANDROID_NDK_ROOT";
 const NATIVE_ARCHIVE_PREFIX: &str = "slang-slim-native-v";
+const VERIFIED_STAMP_NAME: &str = ".slang-slim-verified";
+
+#[derive(Clone, Copy, Eq, PartialEq)]
+enum PayloadCheck {
+    Full,
+    Cached,
+}
 
 type BuildResult<T> = Result<T, Box<dyn Error + Send + Sync>>;
 
@@ -133,9 +141,12 @@ fn main() {
         "build_support/manifest.rs",
         "build_support/sha256.rs",
         "build_support/zip.rs",
-        "../../native/include/slang_c_api.h",
     ] {
         println!("cargo::rerun-if-changed={file}");
+    }
+    let workspace_header = "../../native/include/slang_c_api.h";
+    if Path::new(workspace_header).exists() {
+        println!("cargo::rerun-if-changed={workspace_header}");
     }
     println!("cargo::rustc-check-cfg=cfg(slang_slim_native_linked)");
     for variable in [
@@ -216,7 +227,7 @@ fn run() -> BuildResult<()> {
             "cargo::rerun-if-changed={}",
             path.join("manifest.json").display()
         );
-        let manifest = validate_native_root(&path, &target, &version)?;
+        let manifest = validate_native_root(&path, &target, &version, PayloadCheck::Full)?;
         (path, manifest)
     } else {
         let archive_source = native_archive.map(resolve_user_path).transpose()?;
@@ -224,7 +235,6 @@ fn run() -> BuildResult<()> {
             println!("cargo::rerun-if-changed={}", path.display());
         }
         let release_base_url = release_base_url();
-        let expected_hash = explicit_archive_hash(archive_source.as_deref())?;
         let archive_url = if archive_source.is_none() {
             Some(native_archive_url(&release_base_url, &version, &target))
         } else {
@@ -246,21 +256,32 @@ fn run() -> BuildResult<()> {
             .open(&lock_path)?;
         lock.lock()?;
 
-        let (cached_archive, archive_hash) = ensure_cached_archive(
+        let expected_hash = resolve_archive_hash(
             &cache_root,
             &archive_name,
-            expected_hash.as_deref(),
             archive_source.as_deref(),
-            archive_url.as_deref(),
             release_api_url.as_deref(),
         )?;
-        ensure_extracted(
-            &cache_root,
-            &cached_archive,
-            &archive_hash,
-            &target,
-            &version,
-        )?
+        let target_root = cache_root.join("artifacts").join(&target);
+        let extracted_root = target_root.join(&expected_hash);
+        if let Some(manifest) = try_reuse_extracted(&extracted_root, &target, &version) {
+            (extracted_root, manifest)
+        } else {
+            let cached_archive = ensure_cached_archive(
+                &cache_root,
+                &archive_name,
+                &expected_hash,
+                archive_source.as_deref(),
+                archive_url.as_deref(),
+            )?;
+            extract_archive(
+                &target_root,
+                &extracted_root,
+                &cached_archive,
+                &target,
+                &version,
+            )?
+        }
     };
 
     emit_link_instructions(&native_root, &manifest)?;
@@ -298,14 +319,25 @@ fn resolve_user_path(value: OsString) -> BuildResult<PathBuf> {
     Ok(PathBuf::from(required_env("CARGO_MANIFEST_DIR")?).join(path))
 }
 
-fn explicit_archive_hash(local_archive: Option<&Path>) -> BuildResult<Option<String>> {
+fn resolve_archive_hash(
+    cache_root: &Path,
+    archive_name: &str,
+    local_archive: Option<&Path>,
+    remote_api_url: Option<&str>,
+) -> BuildResult<String> {
     if let Some(value) = env::var_os(ENV_NATIVE_SHA256) {
-        return Ok(Some(normalize_sha256(&value.to_string_lossy())?));
+        return normalize_sha256(&value.to_string_lossy());
     }
     if let Some(archive) = local_archive {
-        return Ok(Some(sha256_file(archive)?));
+        return sha256_file(archive);
     }
-    Ok(None)
+    if let Some(api_url) = remote_api_url {
+        return remote_asset_digest(cache_root, api_url, archive_name);
+    }
+    Err(format!(
+        "no checksum source is available for the native archive; set {ENV_NATIVE_SHA256} when using a custom release mirror"
+    )
+    .into())
 }
 
 fn native_archive_name(version: &str, target: &str) -> String {
@@ -363,11 +395,10 @@ fn cache_root() -> BuildResult<PathBuf> {
 fn ensure_cached_archive(
     cache_root: &Path,
     archive_name: &str,
-    expected_hash: Option<&str>,
+    expected_hash: &str,
     local_archive: Option<&Path>,
     remote_url: Option<&str>,
-    remote_api_url: Option<&str>,
-) -> BuildResult<(PathBuf, String)> {
+) -> BuildResult<PathBuf> {
     validate_single_line("archive name", archive_name)?;
     if Path::new(archive_name)
         .file_name()
@@ -377,22 +408,13 @@ fn ensure_cached_archive(
         return Err(format!("archive name must be a plain file name: {archive_name}").into());
     }
 
-    let expected_hash = if let Some(value) = expected_hash {
-        normalize_sha256(value)?
-    } else if let Some(api_url) = remote_api_url {
-        remote_asset_digest(cache_root, api_url, archive_name)?
-    } else {
-        return Err(format!(
-            "no checksum source is available for the native archive; set {ENV_NATIVE_SHA256} when using a custom release mirror"
-        )
-        .into());
-    };
+    let expected_hash = normalize_sha256(expected_hash)?;
     let download_directory = cache_root.join("downloads").join(&expected_hash);
     fs::create_dir_all(&download_directory)?;
     let cached_archive = download_directory.join(archive_name);
     if cached_archive.is_file() {
         if sha256_file(&cached_archive)? == expected_hash {
-            return Ok((cached_archive, expected_hash));
+            return Ok(cached_archive);
         }
         fs::remove_file(&cached_archive)?;
     }
@@ -430,7 +452,7 @@ fn ensure_cached_archive(
         let _ = fs::remove_file(&temporary);
         return Err(error);
     }
-    Ok((cached_archive, expected_hash))
+    Ok(cached_archive)
 }
 
 fn remote_asset_digest(
@@ -580,36 +602,53 @@ fn fetch(url: &str, headers: &[&str], destination: Option<&Path>) -> BuildResult
     Ok(output)
 }
 
-fn ensure_extracted(
-    cache_root: &Path,
+fn try_reuse_extracted(
+    extracted_root: &Path,
+    target: &str,
+    version: &str,
+) -> Option<NativeManifest> {
+    if !extracted_root.is_dir() {
+        return None;
+    }
+    if let Ok(manifest) =
+        validate_native_root(extracted_root, target, version, PayloadCheck::Cached)
+    {
+        return Some(manifest);
+    }
+    if let Ok(manifest) = validate_native_root(extracted_root, target, version, PayloadCheck::Full)
+    {
+        let _ = write_verified_stamp(extracted_root, &manifest);
+        return Some(manifest);
+    }
+    None
+}
+
+fn extract_archive(
+    target_root: &Path,
+    extracted_root: &Path,
     archive_path: &Path,
-    archive_hash: &str,
     target: &str,
     version: &str,
 ) -> BuildResult<(PathBuf, NativeManifest)> {
-    let target_root = cache_root.join("artifacts").join(target);
-    fs::create_dir_all(&target_root)?;
-    let extracted_root = target_root.join(archive_hash);
+    fs::create_dir_all(target_root)?;
     if extracted_root.is_dir() {
-        if let Ok(manifest) = validate_native_root(&extracted_root, target, version) {
-            return Ok((extracted_root, manifest));
-        }
-        remove_cache_directory(&target_root, &extracted_root)?;
+        remove_cache_directory(target_root, extracted_root)?;
     }
 
-    let temporary = unique_temporary_path(&target_root, "extract.part")?;
+    let temporary = unique_temporary_path(target_root, "extract.part")?;
     fs::create_dir(&temporary)?;
     let extraction_result = (|| -> BuildResult<NativeManifest> {
         zip::extract(archive_path, &temporary)
             .map_err(|error| format!("could not extract {}: {error}", archive_path.display()))?;
-        let manifest = validate_native_root(&temporary, target, version)?;
-        fs::rename(&temporary, &extracted_root)?;
+        let manifest = validate_native_root(&temporary, target, version, PayloadCheck::Full)?;
+        write_verified_stamp(&temporary, &manifest)?;
+        fs::rename(&temporary, extracted_root)?;
         Ok(manifest)
     })();
     if extraction_result.is_err() && temporary.exists() {
-        let _ = remove_cache_directory(&target_root, &temporary);
+        let _ = remove_cache_directory(target_root, &temporary);
     }
-    Ok((extracted_root, extraction_result?))
+    Ok((extracted_root.to_path_buf(), extraction_result?))
 }
 
 fn unique_temporary_path(parent: &Path, stem: &str) -> BuildResult<PathBuf> {
@@ -636,10 +675,50 @@ fn remove_cache_directory(parent: &Path, path: &Path) -> BuildResult<()> {
     Ok(())
 }
 
+fn file_modified_stamp(metadata: &fs::Metadata) -> BuildResult<(u64, u32)> {
+    let modified = metadata.modified()?;
+    let duration = modified.duration_since(UNIX_EPOCH).unwrap_or_default();
+    Ok((duration.as_secs(), duration.subsec_nanos()))
+}
+
+fn format_verified_stamp(native_root: &Path, manifest: &NativeManifest) -> BuildResult<String> {
+    let mut output = String::new();
+    for file in &manifest.files {
+        let relative = safe_relative_path(&file.path)?;
+        let path = native_root.join(&relative);
+        let metadata = fs::metadata(&path)?;
+        let (secs, nanos) = file_modified_stamp(&metadata)?;
+        let hash = normalize_sha256(&file.sha256)?;
+        output.push_str(&format!(
+            "{}\t{secs}\t{nanos}\t{hash}\t{}\n",
+            file.size, file.path
+        ));
+    }
+    Ok(output)
+}
+
+fn write_verified_stamp(native_root: &Path, manifest: &NativeManifest) -> BuildResult<()> {
+    let content = format_verified_stamp(native_root, manifest)?;
+    let stamp_path = native_root.join(VERIFIED_STAMP_NAME);
+    let temporary = unique_temporary_path(native_root, "verified.part")?;
+    let result: BuildResult<()> = (|| {
+        let mut output = File::create(&temporary)?;
+        output.write_all(content.as_bytes())?;
+        output.flush()?;
+        fs::rename(&temporary, &stamp_path)?;
+        Ok(())
+    })();
+    if result.is_err() && temporary.exists() {
+        let _ = fs::remove_file(&temporary);
+    }
+    result
+}
+
 fn validate_native_root(
     native_root: &Path,
     expected_target: &str,
     expected_version: &str,
+    payload_check: PayloadCheck,
 ) -> BuildResult<NativeManifest> {
     let manifest_path = native_root.join("manifest.json");
     let manifest =
@@ -685,6 +764,14 @@ fn validate_native_root(
 
     let search_relative = safe_relative_path(&manifest.link.search_path)?;
     let mut recorded_paths = HashSet::new();
+    let expected_stamp = match payload_check {
+        PayloadCheck::Full => None,
+        PayloadCheck::Cached => {
+            let stamp_path = native_root.join(VERIFIED_STAMP_NAME);
+            Some(fs::read_to_string(&stamp_path)?)
+        }
+    };
+    let mut computed_stamp = String::new();
     for file in &manifest.files {
         let relative = safe_relative_path(&file.path)?;
         if !recorded_paths.insert(relative.clone()) {
@@ -696,14 +783,30 @@ fn validate_native_root(
             return Err(format!("native payload size mismatch for {}", path.display()).into());
         }
         let expected_hash = normalize_sha256(&file.sha256)?;
-        let actual_hash = sha256_file(&path)?;
-        if actual_hash != expected_hash {
-            return Err(format!(
-                "native payload {} has SHA-256 {actual_hash}, expected {expected_hash}",
-                path.display()
-            )
-            .into());
+        match payload_check {
+            PayloadCheck::Full => {
+                let actual_hash = sha256_file(&path)?;
+                if actual_hash != expected_hash {
+                    return Err(format!(
+                        "native payload {} has SHA-256 {actual_hash}, expected {expected_hash}",
+                        path.display()
+                    )
+                    .into());
+                }
+            }
+            PayloadCheck::Cached => {
+                let (secs, nanos) = file_modified_stamp(&metadata)?;
+                computed_stamp.push_str(&format!(
+                    "{}\t{secs}\t{nanos}\t{expected_hash}\t{}\n",
+                    file.size, file.path
+                ));
+            }
         }
+    }
+    if let Some(expected_stamp) = expected_stamp
+        && expected_stamp != computed_stamp
+    {
+        return Err("cached native payload stamp mismatch".into());
     }
 
     for library in &manifest.link.libraries {
@@ -1013,6 +1116,7 @@ fn emit_local_build_link_instructions(native_build_root: &Path, target: &str) ->
             .runtime_libraries
             .iter()
             .any(|library| matches!(*library, "c++_static" | "c++abi")),
+        None,
     )?;
     for library in layout.libraries {
         println!("cargo::rustc-link-lib=static={}", library.name);
@@ -1051,6 +1155,7 @@ fn emit_link_instructions(native_root: &Path, manifest: &NativeManifest) -> Buil
             .runtime_libraries
             .iter()
             .any(|library| matches!(library.as_str(), "c++_static" | "c++abi")),
+        manifest.android_ndk_version.as_deref(),
     )?;
     for library in &manifest.link.libraries {
         println!("cargo::rustc-link-lib=static={}", library.name);
@@ -1069,11 +1174,15 @@ fn emit_link_instructions(native_root: &Path, manifest: &NativeManifest) -> Buil
     Ok(())
 }
 
-fn emit_runtime_link_search_path(target: &str, needs_android_cxx_runtime: bool) -> BuildResult<()> {
+fn emit_runtime_link_search_path(
+    target: &str,
+    needs_android_cxx_runtime: bool,
+    expected_ndk_version: Option<&str>,
+) -> BuildResult<()> {
     if target != "aarch64-linux-android" || !needs_android_cxx_runtime {
         return Ok(());
     }
-    let library_directory = android_ndk_cxx_library_directory()?;
+    let library_directory = android_ndk_cxx_library_directory(expected_ndk_version)?;
     println!(
         "cargo::rustc-link-search=native={}",
         library_directory.display()
@@ -1081,13 +1190,40 @@ fn emit_runtime_link_search_path(target: &str, needs_android_cxx_runtime: bool) 
     Ok(())
 }
 
-fn android_ndk_cxx_library_directory() -> BuildResult<PathBuf> {
+fn read_android_ndk_revision(ndk_root: &Path) -> Option<String> {
+    let content = fs::read_to_string(ndk_root.join("source.properties")).ok()?;
+    for line in content.lines() {
+        let Some((key, value)) = line.split_once('=') else {
+            continue;
+        };
+        if key.trim() == "Pkg.Revision" {
+            let revision = value.trim();
+            if !revision.is_empty() {
+                return Some(revision.to_owned());
+            }
+        }
+    }
+    None
+}
+
+fn ndk_major_version(revision: &str) -> Option<&str> {
+    let major = revision.trim().split('.').next()?;
+    (!major.is_empty() && major.bytes().all(|byte| byte.is_ascii_digit())).then_some(major)
+}
+
+fn android_ndk_cxx_library_directory(expected_ndk_version: Option<&str>) -> BuildResult<PathBuf> {
     let mut configured_roots: Vec<PathBuf> = [ENV_ANDROID_NDK_HOME, ENV_ANDROID_NDK_ROOT]
         .into_iter()
-        .filter_map(|name| env::var_os(name).map(PathBuf::from))
+        .filter_map(|name| {
+            env::var_os(name)
+                .filter(|value| !value.is_empty())
+                .map(PathBuf::from)
+        })
         .collect();
-    if configured_roots.is_empty() {
-        let bundled = repository_root()?.join("build/toolchains/android-ndk-r27d");
+    if configured_roots.is_empty()
+        && let Ok(repo_root) = repository_root()
+    {
+        let bundled = repo_root.join("build/toolchains/android-ndk-r27d");
         if bundled.is_dir() {
             configured_roots.push(bundled);
         }
@@ -1099,34 +1235,86 @@ fn android_ndk_cxx_library_directory() -> BuildResult<PathBuf> {
         .into());
     }
 
+    let expected_major = expected_ndk_version.and_then(ndk_major_version);
+    let mut diagnostics = Vec::new();
+    let mut unversioned_fallback = None;
+
     for ndk_root in configured_roots {
         if !ndk_root.is_dir() {
+            diagnostics.push(format!("{} is not a directory", ndk_root.display()));
             continue;
         }
         let prebuilt_root = ndk_root.join("toolchains/llvm/prebuilt");
-        let mut hosts: Vec<PathBuf> = fs::read_dir(&prebuilt_root)
-            .map_err(|error| {
-                format!(
-                    "failed to inspect Android NDK prebuilt directory {}: {error}",
-                    prebuilt_root.display()
-                )
-            })?
+        let entries = match fs::read_dir(&prebuilt_root) {
+            Ok(entries) => entries,
+            Err(error) => {
+                diagnostics.push(format!("{}: {error}", prebuilt_root.display()));
+                continue;
+            }
+        };
+        let mut hosts: Vec<PathBuf> = entries
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
             .filter(|path| path.is_dir())
             .collect();
         hosts.sort();
+        let mut found_dir = None;
         for host in hosts {
             let library_directory = host.join("sysroot/usr/lib/aarch64-linux-android");
             if library_directory.join("libc++_static.a").is_file()
                 && library_directory.join("libc++abi.a").is_file()
             {
-                return Ok(library_directory);
+                found_dir = Some(library_directory);
+                break;
             }
+        }
+        let Some(library_directory) = found_dir else {
+            diagnostics.push(format!(
+                "{} has no aarch64-linux-android libc++_static.a and libc++abi.a",
+                ndk_root.display()
+            ));
+            continue;
+        };
+
+        if let Some(expected_version) = expected_ndk_version {
+            match read_android_ndk_revision(&ndk_root) {
+                Some(actual_version) => {
+                    let actual_major = ndk_major_version(&actual_version);
+                    if expected_major.is_some() && actual_major != expected_major {
+                        diagnostics.push(format!(
+                            "{} is Android NDK {actual_version}, but the native package was built with NDK {expected_version} (major version mismatch can cause libc++ ABI link errors)",
+                            ndk_root.display()
+                        ));
+                        continue;
+                    }
+                    return Ok(library_directory);
+                }
+                None => {
+                    if unversioned_fallback.is_none() {
+                        unversioned_fallback = Some((ndk_root, library_directory));
+                    }
+                }
+            }
+        } else {
+            return Ok(library_directory);
         }
     }
 
+    if let Some((ndk_root, library_directory)) = unversioned_fallback {
+        println!(
+            "cargo::warning=Android NDK at {} has no source.properties; skipping NDK version check against {}",
+            ndk_root.display(),
+            expected_ndk_version.unwrap_or("unknown")
+        );
+        return Ok(library_directory);
+    }
+
+    let detail = if diagnostics.is_empty() {
+        String::new()
+    } else {
+        format!(" ({})", diagnostics.join("; "))
+    };
     Err(format!(
-        "could not locate libc++_static.a and libc++abi.a below {ENV_ANDROID_NDK_HOME} or {ENV_ANDROID_NDK_ROOT}; install an Android NDK and set one of those variables"
+        "could not locate a compatible Android NDK providing libc++_static.a and libc++abi.a via {ENV_ANDROID_NDK_HOME} or {ENV_ANDROID_NDK_ROOT}{detail}"
     )
     .into())
 }

@@ -1,4 +1,4 @@
-use std::{error::Error as StdError, fmt, ptr, slice};
+use std::{borrow::Cow, error::Error as StdError, fmt, ops::Deref, ptr, slice, str};
 
 use slang_slim_sys as sys;
 
@@ -158,48 +158,33 @@ impl<T> Output<T> {
     pub fn has_diagnostics(&self) -> bool {
         !self.diagnostics.is_empty()
     }
-}
 
-impl<T> AsRef<T> for Output<T> {
-    fn as_ref(&self) -> &T {
-        self.value()
+    /// Maps the primary value while preserving `status` and `diagnostics`.
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Output<U> {
+        Output {
+            value: f(self.value),
+            status: self.status,
+            diagnostics: self.diagnostics,
+        }
     }
 }
 
-/// Result type used by safe wrapper operations.
-pub type Result<T> = std::result::Result<T, Error>;
-
-pub(crate) fn is_success(status: sys::SlangResult) -> bool {
-    status >= 0
-}
-
-/// Copies a native blob and releases its native reference.
+/// Zero-copy owned view of a native Slang `ISlangBlob`.
 ///
-/// The C ABI intentionally exposes only a release operation for blobs. The
-/// safe layer therefore copies the data before releasing the handle, making
-/// returned code and diagnostics independent Rust-owned byte vectors.
-pub(crate) unsafe fn take_blob(blob: *mut sys::ISlangBlob) -> Vec<u8> {
-    if blob.is_null() {
-        return Vec::new();
-    }
-
-    let size = unsafe { sys::slang_blob_get_buffer_size(blob) };
-    let data = unsafe { sys::slang_blob_get_buffer_pointer(blob) };
-    let bytes = if size == 0 || data.is_null() {
-        Vec::new()
-    } else {
-        unsafe { slice::from_raw_parts(data.cast::<u8>(), size) }.to_vec()
-    };
-    unsafe { sys::slang_blob_destroy(blob) };
-    bytes
-}
-
-pub(crate) struct RawBlob {
+/// The underlying native blob is released when this value is dropped. Callers
+/// can inspect emitted SPIR-V, shader source, or reflection JSON through
+/// [`Deref<Target = [u8]>`] without an intermediate copy, or call
+/// [`Blob::to_vec`] when an owned `Send + Sync` buffer is needed.
+pub struct Blob {
     raw: ptr::NonNull<sys::ISlangBlob>,
 }
 
-impl RawBlob {
-    pub(crate) fn new(data: &[u8]) -> Result<Self> {
+impl Blob {
+    pub(crate) unsafe fn from_raw(raw: ptr::NonNull<sys::ISlangBlob>) -> Self {
+        Self { raw }
+    }
+
+    pub(crate) fn from_bytes(data: &[u8]) -> Result<Self> {
         let mut raw = ptr::null_mut();
         let data_ptr = if data.is_empty() {
             ptr::null()
@@ -219,27 +204,135 @@ impl RawBlob {
     pub(crate) fn as_ptr(&self) -> *mut sys::ISlangBlob {
         self.raw.as_ptr()
     }
+
+    pub(crate) fn into_raw(self) -> *mut sys::ISlangBlob {
+        let raw = self.raw.as_ptr();
+        std::mem::forget(self);
+        raw
+    }
+
+    /// Borrows the raw bytes stored in the native blob.
+    pub fn as_bytes(&self) -> &[u8] {
+        let size = unsafe { sys::slang_blob_get_buffer_size(self.raw.as_ptr()) };
+        let data = unsafe { sys::slang_blob_get_buffer_pointer(self.raw.as_ptr()) };
+        if size == 0 || data.is_null() {
+            &[]
+        } else {
+            unsafe { slice::from_raw_parts(data.cast::<u8>(), size) }
+        }
+    }
+
+    /// Borrows the blob contents as UTF-8 text without copying.
+    pub fn as_str(&self) -> std::result::Result<&str, str::Utf8Error> {
+        str::from_utf8(self.as_bytes())
+    }
+
+    /// Decodes the blob contents as UTF-8, replacing malformed sequences.
+    pub fn to_string_lossy(&self) -> Cow<'_, str> {
+        String::from_utf8_lossy(self.as_bytes())
+    }
 }
 
-impl Drop for RawBlob {
+impl Deref for Blob {
+    type Target = [u8];
+
+    fn deref(&self) -> &Self::Target {
+        self.as_bytes()
+    }
+}
+
+impl AsRef<[u8]> for Blob {
+    fn as_ref(&self) -> &[u8] {
+        self.as_bytes()
+    }
+}
+
+impl PartialEq for Blob {
+    fn eq(&self, other: &Self) -> bool {
+        self.as_bytes() == other.as_bytes()
+    }
+}
+
+impl Eq for Blob {}
+
+impl PartialEq<[u8]> for Blob {
+    fn eq(&self, other: &[u8]) -> bool {
+        self.as_bytes() == other
+    }
+}
+
+impl fmt::Debug for Blob {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Blob")
+            .field("len", &self.len())
+            .finish()
+    }
+}
+
+impl Drop for Blob {
     fn drop(&mut self) {
         unsafe { sys::slang_blob_destroy(self.raw.as_ptr()) };
     }
 }
 
-pub(crate) fn diagnostics_from_raw(blob: *mut sys::ISlangBlob) -> Diagnostics {
-    Diagnostics::from_bytes(unsafe { take_blob(blob) })
+impl<T> AsRef<T> for Output<T> {
+    fn as_ref(&self) -> &T {
+        self.value()
+    }
 }
 
-pub(crate) fn finish<T>(
+/// Result type used by safe wrapper operations.
+pub type Result<T> = std::result::Result<T, Error>;
+
+pub(crate) fn is_success(status: sys::SlangResult) -> bool {
+    status >= 0
+}
+
+pub(crate) fn diagnostics_from_raw(blob: *mut sys::ISlangBlob) -> Diagnostics {
+    let bytes = ptr::NonNull::new(blob)
+        .map(|raw| unsafe { Blob::from_raw(raw) }.to_vec())
+        .unwrap_or_default();
+    Diagnostics::from_bytes(bytes)
+}
+
+pub(crate) unsafe fn finish_handle<Raw, T>(
     status: sys::SlangResult,
-    value: T,
+    raw: *mut Raw,
     diagnostics_blob: *mut sys::ISlangBlob,
+    destroy: unsafe extern "C" fn(*mut Raw),
+    wrap: impl FnOnce(ptr::NonNull<Raw>) -> T,
 ) -> Result<Output<T>> {
     let diagnostics = diagnostics_from_raw(diagnostics_blob);
-    if is_success(status) {
-        Ok(Output::new(status, value, diagnostics))
-    } else {
-        Err(Error::from_status_and_diagnostics(status, diagnostics))
+    let Some(raw) = ptr::NonNull::new(raw) else {
+        return Err(Error::from_status_and_diagnostics(
+            if is_success(status) {
+                sys::SLANG_FAIL
+            } else {
+                status
+            },
+            diagnostics,
+        ));
+    };
+    if !is_success(status) {
+        unsafe { destroy(raw.as_ptr()) };
+        return Err(Error::from_status_and_diagnostics(status, diagnostics));
+    }
+    Ok(Output::new(status, wrap(raw), diagnostics))
+}
+
+pub(crate) unsafe fn finish_native_blob(
+    status: sys::SlangResult,
+    raw_blob: *mut sys::ISlangBlob,
+    diagnostics_blob: *mut sys::ISlangBlob,
+) -> Result<Output<Blob>> {
+    unsafe {
+        finish_handle(
+            status,
+            raw_blob,
+            diagnostics_blob,
+            sys::slang_blob_destroy,
+            |raw| Blob::from_raw(raw),
+        )
     }
 }

@@ -1,5 +1,6 @@
 use std::{
     ffi::{CStr, CString},
+    fmt,
     ops::Deref,
     ptr,
     rc::Rc,
@@ -8,9 +9,13 @@ use std::{
 use slang_slim_sys as sys;
 
 use crate::{
-    Error, Output, Result,
-    error::{diagnostics_from_raw, finish, is_success, take_blob},
+    Blob, Error, Output, Result,
+    error::{finish_handle, finish_native_blob},
     session::SessionInner,
+    types::{
+        LayoutRules, MatrixLayoutMode, ParameterCategory, ResourceAccess, ResourceShape,
+        ScalarType, Stage, TypeKind,
+    },
 };
 
 pub(crate) struct ComponentInner {
@@ -91,8 +96,29 @@ impl Component for LinkedComponentType {
     }
 }
 
-macro_rules! impl_component_deref {
-    ($type:ty) => {
+impl AsRef<ComponentType> for ComponentType {
+    fn as_ref(&self) -> &ComponentType {
+        self
+    }
+}
+
+impl AsRef<ComponentType> for dyn Component + '_ {
+    fn as_ref(&self) -> &ComponentType {
+        self.as_component_type()
+    }
+}
+
+impl fmt::Debug for ComponentType {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ComponentType")
+            .field("raw", &self.inner.raw)
+            .finish()
+    }
+}
+
+macro_rules! impl_component_wrapper {
+    ($type:ty, $name:literal) => {
         impl Deref for $type {
             type Target = ComponentType;
 
@@ -100,13 +126,28 @@ macro_rules! impl_component_deref {
                 &self.component
             }
         }
+
+        impl AsRef<ComponentType> for $type {
+            fn as_ref(&self) -> &ComponentType {
+                &self.component
+            }
+        }
+
+        impl fmt::Debug for $type {
+            fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+                formatter
+                    .debug_struct($name)
+                    .field("raw", &self.component.inner.raw)
+                    .finish()
+            }
+        }
     };
 }
 
-impl_component_deref!(Module);
-impl_component_deref!(EntryPoint);
-impl_component_deref!(CompositeComponentType);
-impl_component_deref!(LinkedComponentType);
+impl_component_wrapper!(Module, "Module");
+impl_component_wrapper!(EntryPoint, "EntryPoint");
+impl_component_wrapper!(CompositeComponentType, "CompositeComponentType");
+impl_component_wrapper!(LinkedComponentType, "LinkedComponentType");
 
 impl ComponentType {
     pub(crate) fn from_raw(
@@ -129,35 +170,22 @@ impl ComponentType {
                 &mut diagnostics,
             )
         };
-        let Some(raw_linked) = ptr::NonNull::new(raw_linked) else {
-            return Err(Error::from_status_and_diagnostics(
-                if is_success(status) {
-                    sys::SLANG_FAIL
-                } else {
-                    status
-                },
-                diagnostics_from_raw(diagnostics),
-            ));
-        };
-        if !is_success(status) {
-            unsafe { sys::slang_component_type_destroy(raw_linked.as_ptr()) };
-            return Err(Error::from_status_and_diagnostics(
+        unsafe {
+            finish_handle(
                 status,
-                diagnostics_from_raw(diagnostics),
-            ));
+                raw_linked,
+                diagnostics,
+                sys::slang_component_type_destroy,
+                |raw_linked| LinkedComponentType {
+                    component: ComponentType::from_raw(raw_linked, self.inner.session.clone()),
+                },
+            )
         }
-
-        finish(
-            status,
-            LinkedComponentType {
-                component: ComponentType::from_raw(raw_linked, self.inner.session.clone()),
-            },
-            diagnostics,
-        )
     }
 
-    /// Returns complete target code for this component graph.
-    pub fn get_target_code(&self, target_index: sys::SlangInt) -> Result<Output<Vec<u8>>> {
+    /// Returns complete target code for this component graph as a zero-copy
+    /// native [`Blob`].
+    pub fn get_target_code_blob(&self, target_index: sys::SlangInt) -> Result<Output<Blob>> {
         let mut raw_code = ptr::null_mut();
         let mut diagnostics = ptr::null_mut();
         let status = unsafe {
@@ -168,29 +196,24 @@ impl ComponentType {
                 &mut diagnostics,
             )
         };
-        let had_code = !raw_code.is_null();
-        let code = unsafe { take_blob(raw_code) };
-        if !is_success(status) {
-            return Err(Error::from_status_and_diagnostics(
-                status,
-                diagnostics_from_raw(diagnostics),
-            ));
-        }
-        if !had_code {
-            return Err(Error::from_status_and_diagnostics(
-                sys::SLANG_FAIL,
-                diagnostics_from_raw(diagnostics),
-            ));
-        }
-        Ok(Output::new(status, code, diagnostics_from_raw(diagnostics)))
+        unsafe { finish_native_blob(status, raw_code, diagnostics) }
     }
 
-    /// Returns code for one entry point and one target.
-    pub fn get_entry_point_code(
+    /// Returns complete target code for this component graph copied into a
+    /// `Vec<u8>`.
+    pub fn get_target_code(&self, target_index: sys::SlangInt) -> Result<Output<Vec<u8>>> {
+        Ok(self
+            .get_target_code_blob(target_index)?
+            .map(|blob| blob.to_vec()))
+    }
+
+    /// Returns code for one entry point and one target as a zero-copy native
+    /// [`Blob`].
+    pub fn get_entry_point_code_blob(
         &self,
         entry_point_index: sys::SlangInt,
         target_index: sys::SlangInt,
-    ) -> Result<Output<Vec<u8>>> {
+    ) -> Result<Output<Blob>> {
         let mut raw_code = ptr::null_mut();
         let mut diagnostics = ptr::null_mut();
         let status = unsafe {
@@ -202,21 +225,18 @@ impl ComponentType {
                 &mut diagnostics,
             )
         };
-        let had_code = !raw_code.is_null();
-        let code = unsafe { take_blob(raw_code) };
-        if !is_success(status) {
-            return Err(Error::from_status_and_diagnostics(
-                status,
-                diagnostics_from_raw(diagnostics),
-            ));
-        }
-        if !had_code {
-            return Err(Error::from_status_and_diagnostics(
-                sys::SLANG_FAIL,
-                diagnostics_from_raw(diagnostics),
-            ));
-        }
-        Ok(Output::new(status, code, diagnostics_from_raw(diagnostics)))
+        unsafe { finish_native_blob(status, raw_code, diagnostics) }
+    }
+
+    /// Returns code for one entry point and one target copied into a `Vec<u8>`.
+    pub fn get_entry_point_code(
+        &self,
+        entry_point_index: sys::SlangInt,
+        target_index: sys::SlangInt,
+    ) -> Result<Output<Vec<u8>>> {
+        Ok(self
+            .get_entry_point_code_blob(entry_point_index, target_index)?
+            .map(|blob| blob.to_vec()))
     }
 
     /// Returns the reflection layout for one target.
@@ -231,31 +251,20 @@ impl ComponentType {
                 &mut diagnostics,
             )
         };
-        let Some(raw_layout) = ptr::NonNull::new(raw_layout) else {
-            return Err(Error::from_status_and_diagnostics(
-                if is_success(status) {
-                    sys::SLANG_FAIL
-                } else {
-                    status
-                },
-                diagnostics_from_raw(diagnostics),
-            ));
-        };
-        if !is_success(status) {
-            unsafe { sys::slang_program_layout_destroy(raw_layout.as_ptr()) };
-            return Err(Error::from_status_and_diagnostics(
+        unsafe {
+            finish_handle(
                 status,
-                diagnostics_from_raw(diagnostics),
-            ));
+                raw_layout,
+                diagnostics,
+                sys::slang_program_layout_destroy,
+                |raw_layout| ProgramLayout {
+                    inner: Rc::new(ProgramLayoutInner {
+                        raw: raw_layout,
+                        _owner: self.inner.clone(),
+                    }),
+                },
+            )
         }
-
-        let layout = ProgramLayout {
-            inner: Rc::new(ProgramLayoutInner {
-                raw: raw_layout,
-                _owner: self.inner.clone(),
-            }),
-        };
-        finish(status, layout, diagnostics)
     }
 }
 
@@ -264,7 +273,7 @@ impl Module {
     pub fn find_and_check_entry_point(
         &self,
         name: &str,
-        stage: sys::SlangStage,
+        stage: Stage,
     ) -> Result<Output<EntryPoint>> {
         let name = CString::new(name).map_err(|_| Error::invalid_argument())?;
         let mut raw_entry_point = ptr::null_mut();
@@ -273,43 +282,25 @@ impl Module {
             sys::slang_module_find_and_check_entry_point(
                 self.component.inner.raw.as_ptr().cast::<sys::IModule>(),
                 name.as_ptr(),
-                stage,
+                stage.as_raw(),
                 &mut raw_entry_point,
                 &mut diagnostics,
             )
         };
-
-        let Some(raw_entry_point) =
-            ptr::NonNull::new(raw_entry_point.cast::<sys::IComponentType>())
-        else {
-            let diagnostics = diagnostics_from_raw(diagnostics);
-            return Err(Error::from_status_and_diagnostics(
-                if is_success(status) {
-                    sys::SLANG_FAIL
-                } else {
-                    status
-                },
-                diagnostics,
-            ));
-        };
-        if !is_success(status) {
-            unsafe { sys::slang_component_type_destroy(raw_entry_point.as_ptr()) };
-            return Err(Error::from_status_and_diagnostics(
+        unsafe {
+            finish_handle(
                 status,
-                diagnostics_from_raw(diagnostics),
-            ));
+                raw_entry_point.cast::<sys::IComponentType>(),
+                diagnostics,
+                sys::slang_component_type_destroy,
+                |raw_entry_point| EntryPoint {
+                    component: ComponentType::from_raw(
+                        raw_entry_point,
+                        self.component.inner.session.clone(),
+                    ),
+                },
+            )
         }
-
-        finish(
-            status,
-            EntryPoint {
-                component: ComponentType::from_raw(
-                    raw_entry_point,
-                    self.component.inner.session.clone(),
-                ),
-            },
-            diagnostics,
-        )
     }
 
     /// Returns the module name copied into an owned Rust string.
@@ -344,6 +335,15 @@ pub struct ProgramLayout {
     inner: Rc<ProgramLayoutInner>,
 }
 
+impl fmt::Debug for ProgramLayout {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("ProgramLayout")
+            .field("raw", &self.inner.raw)
+            .finish()
+    }
+}
+
 impl ProgramLayout {
     fn raw_reflection(&self) -> Option<ptr::NonNull<sys::SlangReflection>> {
         ptr::NonNull::new(unsafe {
@@ -371,6 +371,11 @@ impl ProgramLayout {
         })
     }
 
+    /// Iterates over all global shader parameters in this layout.
+    pub fn parameters(&self) -> impl Iterator<Item = VariableLayoutReflection> + '_ {
+        (0..self.get_parameter_count()).filter_map(|index| self.get_parameter_by_index(index))
+    }
+
     /// Returns the number of entry points in this layout.
     pub fn get_entry_point_count(&self) -> sys::SlangUInt {
         let Some(reflection) = self.raw_reflection() else {
@@ -389,6 +394,11 @@ impl ProgramLayout {
             raw,
             owner: self.inner.clone(),
         })
+    }
+
+    /// Iterates over all reflected entry points in this layout.
+    pub fn entry_points(&self) -> impl Iterator<Item = EntryPointReflection> + '_ {
+        (0..self.get_entry_point_count()).filter_map(|index| self.get_entry_point_by_index(index))
     }
 
     /// Finds an entry point by its reflected name.
@@ -426,7 +436,7 @@ impl ProgramLayout {
     pub fn get_type_layout(
         &self,
         reflection_type: &TypeReflection,
-        rules: sys::SlangLayoutRules,
+        rules: LayoutRules,
     ) -> Result<Option<TypeLayoutReflection>> {
         if !Rc::ptr_eq(&self.inner, &reflection_type.owner) {
             return Err(Error::invalid_argument());
@@ -438,7 +448,7 @@ impl ProgramLayout {
             sys::slang_reflection_get_type_layout(
                 reflection.as_ptr(),
                 reflection_type.raw.as_ptr(),
-                rules,
+                rules.as_raw(),
             )
         });
         Ok(raw.map(|raw| TypeLayoutReflection {
@@ -471,33 +481,29 @@ impl ProgramLayout {
         })
     }
 
-    /// Serializes this layout using Slang's JSON reflection format.
-    pub fn to_json(&self) -> Result<Output<Vec<u8>>> {
+    /// Serializes this layout using Slang's JSON reflection format as a
+    /// zero-copy native [`Blob`].
+    pub fn to_json_blob(&self) -> Result<Output<Blob>> {
         let Some(reflection) = self.raw_reflection() else {
             return Err(Error::from_status(sys::SLANG_E_INVALID_HANDLE));
         };
         let mut raw_json = ptr::null_mut();
         let status = unsafe { sys::slang_reflection_to_json(reflection.as_ptr(), &mut raw_json) };
-        let had_json = !raw_json.is_null();
-        let json = unsafe { take_blob(raw_json) };
-        if !is_success(status) {
-            return Err(Error::from_status(status));
-        }
-        if !had_json {
-            return Err(Error::from_status(sys::SLANG_FAIL));
-        }
-        Ok(Output::new(status, json, Default::default()))
+        unsafe { finish_native_blob(status, raw_json, ptr::null_mut()) }
+    }
+
+    /// Serializes this layout using Slang's JSON reflection format copied into
+    /// a `Vec<u8>`.
+    pub fn to_json(&self) -> Result<Output<Vec<u8>>> {
+        Ok(self.to_json_blob()?.map(|blob| blob.to_vec()))
     }
 
     /// Serializes this layout and decodes it as UTF-8 with replacement for
     /// malformed bytes.
     pub fn to_json_string(&self) -> Result<Output<String>> {
-        let output = self.to_json()?;
-        Ok(Output::new(
-            output.status,
-            String::from_utf8_lossy(&output.value).into_owned(),
-            output.diagnostics,
-        ))
+        Ok(self
+            .to_json_blob()?
+            .map(|blob| blob.to_string_lossy().into_owned()))
     }
 }
 
@@ -508,6 +514,16 @@ pub struct EntryPointReflection {
     owner: Rc<ProgramLayoutInner>,
 }
 
+impl fmt::Debug for EntryPointReflection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("EntryPointReflection")
+            .field("name", &self.get_name())
+            .field("stage", &self.get_stage())
+            .finish()
+    }
+}
+
 impl EntryPointReflection {
     /// Returns the reflected entry-point name.
     pub fn get_name(&self) -> Option<String> {
@@ -516,8 +532,8 @@ impl EntryPointReflection {
     }
 
     /// Returns the Slang stage associated with this entry point.
-    pub fn get_stage(&self) -> sys::SlangStage {
-        unsafe { sys::slang_reflection_entry_point_get_stage(self.raw.as_ptr()) }
+    pub fn get_stage(&self) -> Stage {
+        Stage::from_raw(unsafe { sys::slang_reflection_entry_point_get_stage(self.raw.as_ptr()) })
     }
 
     /// Returns the number of reflected entry-point parameters.
@@ -534,6 +550,11 @@ impl EntryPointReflection {
             raw,
             owner: self.owner.clone(),
         })
+    }
+
+    /// Iterates over all reflected parameters of this entry point.
+    pub fn parameters(&self) -> impl Iterator<Item = VariableLayoutReflection> + '_ {
+        (0..self.get_parameter_count()).filter_map(|index| self.get_parameter_by_index(index))
     }
 
     /// Returns the reflected layout of the entry-point parameter block.
@@ -582,10 +603,20 @@ pub struct TypeReflection {
     owner: Rc<ProgramLayoutInner>,
 }
 
+impl fmt::Debug for TypeReflection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TypeReflection")
+            .field("name", &self.get_name())
+            .field("kind", &self.get_kind())
+            .finish()
+    }
+}
+
 impl TypeReflection {
     /// Returns the Slang type kind.
-    pub fn get_kind(&self) -> sys::SlangTypeKind {
-        unsafe { sys::slang_reflection_type_get_kind(self.raw.as_ptr()) }
+    pub fn get_kind(&self) -> TypeKind {
+        TypeKind::from_raw(unsafe { sys::slang_reflection_type_get_kind(self.raw.as_ptr()) })
     }
 
     /// Returns the reflected type name.
@@ -608,6 +639,11 @@ impl TypeReflection {
             raw,
             owner: self.owner.clone(),
         })
+    }
+
+    /// Iterates over all struct fields of this type.
+    pub fn fields(&self) -> impl Iterator<Item = VariableReflection> + '_ {
+        (0..self.get_field_count()).filter_map(|index| self.get_field_by_index(index))
     }
 
     /// Returns the number of elements in an array or vector type.
@@ -637,18 +673,24 @@ impl TypeReflection {
     }
 
     /// Returns the scalar type for a scalar, vector, or matrix type.
-    pub fn get_scalar_type(&self) -> sys::SlangScalarType {
-        unsafe { sys::slang_reflection_type_get_scalar_type(self.raw.as_ptr()) }
+    pub fn get_scalar_type(&self) -> ScalarType {
+        ScalarType::from_raw(unsafe {
+            sys::slang_reflection_type_get_scalar_type(self.raw.as_ptr())
+        })
     }
 
     /// Returns the resource shape for a resource type.
-    pub fn get_resource_shape(&self) -> sys::SlangResourceShape {
-        unsafe { sys::slang_reflection_type_get_resource_shape(self.raw.as_ptr()) }
+    pub fn get_resource_shape(&self) -> ResourceShape {
+        ResourceShape::from_raw(unsafe {
+            sys::slang_reflection_type_get_resource_shape(self.raw.as_ptr())
+        })
     }
 
     /// Returns the resource access mode for a resource type.
-    pub fn get_resource_access(&self) -> sys::SlangResourceAccess {
-        unsafe { sys::slang_reflection_type_get_resource_access(self.raw.as_ptr()) }
+    pub fn get_resource_access(&self) -> ResourceAccess {
+        ResourceAccess::from_raw(unsafe {
+            sys::slang_reflection_type_get_resource_access(self.raw.as_ptr())
+        })
     }
 
     /// Returns the result type for a resource type.
@@ -670,6 +712,16 @@ pub struct TypeLayoutReflection {
     owner: Rc<ProgramLayoutInner>,
 }
 
+impl fmt::Debug for TypeLayoutReflection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("TypeLayoutReflection")
+            .field("kind", &self.get_kind())
+            .field("category", &self.get_parameter_category())
+            .finish()
+    }
+}
+
 impl TypeLayoutReflection {
     /// Returns the reflected type represented by this layout.
     pub fn get_type(&self) -> Option<TypeReflection> {
@@ -683,23 +735,27 @@ impl TypeLayoutReflection {
     }
 
     /// Returns the Slang type kind.
-    pub fn get_kind(&self) -> sys::SlangTypeKind {
-        unsafe { sys::slang_reflection_type_layout_get_kind(self.raw.as_ptr()) }
+    pub fn get_kind(&self) -> TypeKind {
+        TypeKind::from_raw(unsafe { sys::slang_reflection_type_layout_get_kind(self.raw.as_ptr()) })
     }
 
     /// Returns the size in the requested parameter category.
-    pub fn get_size(&self, category: sys::SlangParameterCategory) -> usize {
-        unsafe { sys::slang_reflection_type_layout_get_size(self.raw.as_ptr(), category) }
+    pub fn get_size(&self, category: ParameterCategory) -> usize {
+        unsafe { sys::slang_reflection_type_layout_get_size(self.raw.as_ptr(), category.as_raw()) }
     }
 
     /// Returns the stride in the requested parameter category.
-    pub fn get_stride(&self, category: sys::SlangParameterCategory) -> usize {
-        unsafe { sys::slang_reflection_type_layout_get_stride(self.raw.as_ptr(), category) }
+    pub fn get_stride(&self, category: ParameterCategory) -> usize {
+        unsafe {
+            sys::slang_reflection_type_layout_get_stride(self.raw.as_ptr(), category.as_raw())
+        }
     }
 
     /// Returns the alignment in the requested parameter category.
-    pub fn get_alignment(&self, category: sys::SlangParameterCategory) -> i32 {
-        unsafe { sys::slang_reflection_type_layout_get_alignment(self.raw.as_ptr(), category) }
+    pub fn get_alignment(&self, category: ParameterCategory) -> i32 {
+        unsafe {
+            sys::slang_reflection_type_layout_get_alignment(self.raw.as_ptr(), category.as_raw())
+        }
     }
 
     /// Returns the number of fields in a struct layout.
@@ -718,9 +774,19 @@ impl TypeLayoutReflection {
         })
     }
 
+    /// Iterates over all struct field layouts of this type layout.
+    pub fn fields(&self) -> impl Iterator<Item = VariableLayoutReflection> + '_ {
+        (0..self.get_field_count()).filter_map(|index| self.get_field_by_index(index))
+    }
+
     /// Returns the element stride in the requested parameter category.
-    pub fn get_element_stride(&self, category: sys::SlangParameterCategory) -> usize {
-        unsafe { sys::slang_reflection_type_layout_get_element_stride(self.raw.as_ptr(), category) }
+    pub fn get_element_stride(&self, category: ParameterCategory) -> usize {
+        unsafe {
+            sys::slang_reflection_type_layout_get_element_stride(
+                self.raw.as_ptr(),
+                category.as_raw(),
+            )
+        }
     }
 
     /// Returns the element type layout for an array or vector layout.
@@ -757,13 +823,17 @@ impl TypeLayoutReflection {
     }
 
     /// Returns the primary parameter category for this layout.
-    pub fn get_parameter_category(&self) -> sys::SlangParameterCategory {
-        unsafe { sys::slang_reflection_type_layout_get_parameter_category(self.raw.as_ptr()) }
+    pub fn get_parameter_category(&self) -> ParameterCategory {
+        ParameterCategory::from_raw(unsafe {
+            sys::slang_reflection_type_layout_get_parameter_category(self.raw.as_ptr())
+        })
     }
 
     /// Returns the matrix layout mode used by this type layout.
-    pub fn get_matrix_layout_mode(&self) -> sys::SlangMatrixLayoutMode {
-        unsafe { sys::slang_reflection_type_layout_get_matrix_layout_mode(self.raw.as_ptr()) }
+    pub fn get_matrix_layout_mode(&self) -> MatrixLayoutMode {
+        MatrixLayoutMode::from_raw(unsafe {
+            sys::slang_reflection_type_layout_get_matrix_layout_mode(self.raw.as_ptr())
+        })
     }
 }
 
@@ -772,6 +842,15 @@ impl TypeLayoutReflection {
 pub struct VariableReflection {
     raw: ptr::NonNull<sys::SlangReflectionVariable>,
     owner: Rc<ProgramLayoutInner>,
+}
+
+impl fmt::Debug for VariableReflection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("VariableReflection")
+            .field("name", &self.get_name())
+            .finish()
+    }
 }
 
 impl VariableReflection {
@@ -800,6 +879,20 @@ pub struct VariableLayoutReflection {
     owner: Rc<ProgramLayoutInner>,
 }
 
+impl fmt::Debug for VariableLayoutReflection {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("VariableLayoutReflection")
+            .field(
+                "name",
+                &self.get_variable().and_then(|variable| variable.get_name()),
+            )
+            .field("semantic_name", &self.get_semantic_name())
+            .field("stage", &self.get_stage())
+            .finish()
+    }
+}
+
 impl VariableLayoutReflection {
     /// Returns the reflected variable declaration.
     pub fn get_variable(&self) -> Option<VariableReflection> {
@@ -824,13 +917,17 @@ impl VariableLayoutReflection {
     }
 
     /// Returns the offset in the requested parameter category.
-    pub fn get_offset(&self, category: sys::SlangParameterCategory) -> usize {
-        unsafe { sys::slang_reflection_variable_layout_get_offset(self.raw.as_ptr(), category) }
+    pub fn get_offset(&self, category: ParameterCategory) -> usize {
+        unsafe {
+            sys::slang_reflection_variable_layout_get_offset(self.raw.as_ptr(), category.as_raw())
+        }
     }
 
     /// Returns the register space/set in the requested parameter category.
-    pub fn get_space(&self, category: sys::SlangParameterCategory) -> usize {
-        unsafe { sys::slang_reflection_variable_layout_get_space(self.raw.as_ptr(), category) }
+    pub fn get_space(&self, category: ParameterCategory) -> usize {
+        unsafe {
+            sys::slang_reflection_variable_layout_get_space(self.raw.as_ptr(), category.as_raw())
+        }
     }
 
     /// Returns the semantic name, if one is present.
@@ -846,8 +943,10 @@ impl VariableLayoutReflection {
     }
 
     /// Returns the stage associated with this variable, if any.
-    pub fn get_stage(&self) -> sys::SlangStage {
-        unsafe { sys::slang_reflection_variable_layout_get_stage(self.raw.as_ptr()) }
+    pub fn get_stage(&self) -> Stage {
+        Stage::from_raw(unsafe {
+            sys::slang_reflection_variable_layout_get_stage(self.raw.as_ptr())
+        })
     }
 
     /// Returns the register/binding index for a shader parameter.

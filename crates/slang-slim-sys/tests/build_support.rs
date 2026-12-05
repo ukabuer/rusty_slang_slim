@@ -142,7 +142,18 @@ fn native_manifest_contract() {
     assert_eq!(manifest.package, "slang-slim-native");
     assert_eq!(manifest.version, "0.1.2");
     assert_eq!(manifest.target, "x86_64-pc-windows-msvc");
+    assert_eq!(manifest.android_ndk_version, None);
     assert_eq!(manifest.link.kind, "static");
+
+    let with_ndk = NativeManifest::parse(&NATIVE_MANIFEST.replace(
+        r#""target": "x86_64-pc-windows-msvc","#,
+        r#""target": "aarch64-linux-android", "android_ndk_version": "27.3.13750724","#,
+    ))
+    .unwrap();
+    assert_eq!(
+        with_ndk.android_ndk_version.as_deref(),
+        Some("27.3.13750724")
+    );
     assert_eq!(manifest.link.search_path, "lib");
     assert_eq!(manifest.link.libraries[0].name, "slang-slim");
     assert_eq!(manifest.link.libraries[0].path, manifest.files[1].path);

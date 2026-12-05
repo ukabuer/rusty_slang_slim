@@ -418,22 +418,43 @@ try {
         schema_version = 1
         package = "slang-slim-native"
         version = $Version
-        abi_version = 1
+        abi_version = 2
         target = $Target
         # Keep the package hash independent of the root repository commit.
         # Embedding HEAD would make a release package change when only release
         # metadata changes.
         slang_commit = Get-GitValue -WorkingDirectory $slangSource -Arguments @("rev-parse", "HEAD")
-        link = [ordered]@{
-            kind = "static"
-            search_path = "lib"
-            libraries = $manifestLibraries
-            runtime_libraries = @($targetConfig.runtime_libraries)
-            system_libraries = @($targetConfig.system_libraries)
-            arguments = @($targetConfig.link_arguments)
-        }
-        files = $fileManifest
     }
+    if ($Target -eq "aarch64-linux-android") {
+        $ndkRevision = $null
+        $cmakeCachePath = Join-Path $buildRoot "CMakeCache.txt"
+        if (Test-Path -LiteralPath $cmakeCachePath -PathType Leaf) {
+            $toolchainLine = Select-String -Path $cmakeCachePath -Pattern '^CMAKE_TOOLCHAIN_FILE:[^=]+=(.+)$' | Select-Object -First 1
+            if ($null -ne $toolchainLine) {
+                $toolchainFile = $toolchainLine.Matches[0].Groups[1].Value.Trim()
+                $ndkRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $toolchainFile))
+                $sourceProperties = Join-Path $ndkRoot "source.properties"
+                if (Test-Path -LiteralPath $sourceProperties -PathType Leaf) {
+                    $revisionLine = Select-String -Path $sourceProperties -Pattern '^Pkg\.Revision\s*=\s*(.+)$' | Select-Object -First 1
+                    if ($null -ne $revisionLine) {
+                        $ndkRevision = $revisionLine.Matches[0].Groups[1].Value.Trim()
+                    }
+                }
+            }
+        }
+        if (-not [string]::IsNullOrWhiteSpace($ndkRevision)) {
+            $manifest["android_ndk_version"] = $ndkRevision
+        }
+    }
+    $manifest["link"] = [ordered]@{
+        kind = "static"
+        search_path = "lib"
+        libraries = $manifestLibraries
+        runtime_libraries = @($targetConfig.runtime_libraries)
+        system_libraries = @($targetConfig.system_libraries)
+        arguments = @($targetConfig.link_arguments)
+    }
+    $manifest["files"] = $fileManifest
 
     $manifestJson = ($manifest | ConvertTo-Json -Depth 8) + "`n"
     [IO.File]::WriteAllText(

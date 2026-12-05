@@ -70,6 +70,131 @@ static_assert(offsetof(SlangSessionDesc, compilerOptionEntryCount) ==
 static_assert(offsetof(SlangSessionDesc, skipSPIRVValidation) ==
               offsetof(slang::SessionDesc, skipSPIRVValidation));
 
+/* Verify projected upstream scalar/enum values so Slang upgrades cannot
+ * silently shift constants mirrored by slang_c_api.h and slang-slim-sys. */
+static_assert(static_cast<int32_t>(slang::CompilerOptionValueKind::Int) == COMPILER_OPTION_VALUE_INT);
+static_assert(static_cast<int32_t>(slang::CompilerOptionValueKind::String) == COMPILER_OPTION_VALUE_STRING);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::Language) == COMPILER_OPTION_LANGUAGE);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::MatrixLayoutColumn) ==
+              COMPILER_OPTION_MATRIX_LAYOUT_COLUMN);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::MatrixLayoutRow) ==
+              COMPILER_OPTION_MATRIX_LAYOUT_ROW);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::EmitSpirvDirectly) ==
+              COMPILER_OPTION_EMIT_SPIRV_DIRECTLY);
+static_assert(static_cast<int32_t>(slang::CompilerOptionName::EmitReflectionJSON) ==
+              COMPILER_OPTION_EMIT_REFLECTION_JSON);
+
+static_assert(SLANG_API_VERSION == 0);
+static_assert(SLANG_LANGUAGE_VERSION_UNKNOWN == 0);
+static_assert(SLANG_LANGUAGE_VERSION_LEGACY == 2018);
+static_assert(SLANG_LANGUAGE_VERSION_2025 == 2025);
+static_assert(SLANG_LANGUAGE_VERSION_2026 == 2026);
+static_assert(SLANG_LANGUAGE_VERSION_202C == 2027);
+static_assert(SLANG_LANGUAGE_VERSION_DEFAULT == SLANG_LANGUAGE_VERSION_LEGACY);
+static_assert(SLANG_LANGUAGE_VERSION_LATEST == SLANG_LANGUAGE_VERSION_2026);
+static_assert(SLANG_LANGUAGE_VERSION_NEXT == SLANG_LANGUAGE_VERSION_202C);
+
+static_assert(SLANG_TARGET_UNKNOWN == 0);
+static_assert(SLANG_GLSL == 2);
+static_assert(SLANG_HLSL == 5);
+static_assert(SLANG_SPIRV == 6);
+static_assert(SLANG_SPIRV_ASM == 7);
+static_assert(SLANG_DXBC == 8);
+static_assert(SLANG_DXIL == 10);
+static_assert(SLANG_METAL == 24);
+static_assert(SLANG_WGSL == 28);
+static_assert(SLANG_SHADER_LLVM_IR == 36);
+static_assert(SLANG_TARGET_COUNT_OF == 37);
+
+static_assert(SLANG_TARGET_FLAG_PARAMETER_BLOCKS_USE_REGISTER_SPACES == (1u << 4));
+static_assert(SLANG_TARGET_FLAG_GENERATE_WHOLE_PROGRAM == (1u << 8));
+static_assert(SLANG_TARGET_FLAG_DUMP_IR == (1u << 9));
+static_assert(SLANG_TARGET_FLAG_GENERATE_SPIRV_DIRECTLY == (1u << 10));
+
+static_assert(SLANG_FLOATING_POINT_MODE_DEFAULT == 0);
+static_assert(SLANG_FLOATING_POINT_MODE_FAST == 1);
+static_assert(SLANG_FLOATING_POINT_MODE_PRECISE == 2);
+
+static_assert(SLANG_LINE_DIRECTIVE_MODE_DEFAULT == 0);
+static_assert(SLANG_LINE_DIRECTIVE_MODE_NONE == 1);
+static_assert(SLANG_LINE_DIRECTIVE_MODE_STANDARD == 2);
+static_assert(SLANG_LINE_DIRECTIVE_MODE_GLSL == 3);
+static_assert(SLANG_LINE_DIRECTIVE_MODE_SOURCE_MAP == 4);
+
+static_assert(SLANG_MATRIX_LAYOUT_MODE_UNKNOWN == 0);
+static_assert(SLANG_MATRIX_LAYOUT_ROW_MAJOR == 1);
+static_assert(SLANG_MATRIX_LAYOUT_COLUMN_MAJOR == 2);
+
+static_assert(SLANG_STAGE_NONE == 0);
+static_assert(SLANG_STAGE_VERTEX == 1);
+static_assert(SLANG_STAGE_HULL == 2);
+static_assert(SLANG_STAGE_DOMAIN == 3);
+static_assert(SLANG_STAGE_GEOMETRY == 4);
+static_assert(SLANG_STAGE_FRAGMENT == 5);
+static_assert(SLANG_STAGE_PIXEL == SLANG_STAGE_FRAGMENT);
+static_assert(SLANG_STAGE_COMPUTE == 6);
+static_assert(SLANG_STAGE_RAY_GENERATION == 7);
+static_assert(SLANG_STAGE_MESH == 13);
+static_assert(SLANG_STAGE_AMPLIFICATION == 14);
+static_assert(SLANG_STAGE_DISPATCH == 15);
+static_assert(SLANG_STAGE_NODE == 16);
+static_assert(SLANG_STAGE_COUNT == 17);
+
+static_assert(SLANG_SOURCE_LANGUAGE_UNKNOWN == 0);
+static_assert(SLANG_SOURCE_LANGUAGE_SLANG == 1);
+static_assert(SLANG_SOURCE_LANGUAGE_HLSL == 2);
+static_assert(SLANG_SOURCE_LANGUAGE_GLSL == 3);
+static_assert(SLANG_SOURCE_LANGUAGE_COUNT_OF == 11);
+
+static_assert(SLANG_TYPE_KIND_NONE == 0);
+static_assert(SLANG_TYPE_KIND_STRUCT == 1);
+static_assert(SLANG_TYPE_KIND_CONSTANT_BUFFER == 6);
+static_assert(SLANG_TYPE_KIND_RESOURCE == 7);
+static_assert(SLANG_TYPE_KIND_PARAMETER_BLOCK == 11);
+static_assert(SLANG_TYPE_KIND_POINTER == 18);
+static_assert(SLANG_TYPE_KIND_DYNAMIC_RESOURCE == 19);
+static_assert(SLANG_TYPE_KIND_ENUM == 20);
+static_assert(SLANG_TYPE_KIND_COUNT == 21);
+
+static_assert(SLANG_SCALAR_TYPE_NONE == 0);
+static_assert(SLANG_SCALAR_TYPE_VOID == 1);
+static_assert(SLANG_SCALAR_TYPE_BOOL == 2);
+static_assert(SLANG_SCALAR_TYPE_INT32 == 3);
+static_assert(SLANG_SCALAR_TYPE_UINT32 == 4);
+static_assert(SLANG_SCALAR_TYPE_FLOAT32 == 8);
+static_assert(SLANG_SCALAR_TYPE_BFLOAT16 == 16);
+static_assert(SLANG_SCALAR_TYPE_FLOAT_E4M3 == 17);
+static_assert(SLANG_SCALAR_TYPE_FLOAT_E5M2 == 18);
+
+static_assert(SLANG_RESOURCE_BASE_SHAPE_MASK == 0x0F);
+static_assert(SLANG_TEXTURE_2D == 0x02);
+static_assert(SLANG_STRUCTURED_BUFFER == 0x06);
+static_assert(SLANG_ACCELERATION_STRUCTURE == 0x09);
+static_assert(SLANG_RESOURCE_EXT_SHAPE_MASK == 0x1F0);
+static_assert(SLANG_RESOURCE_ACCESS_READ == 1);
+static_assert(SLANG_RESOURCE_ACCESS_READ_WRITE == 2);
+static_assert(SLANG_RESOURCE_ACCESS_UNKNOWN == 0x7FFFFFFF);
+
+static_assert(SLANG_PARAMETER_CATEGORY_NONE == 0);
+static_assert(SLANG_PARAMETER_CATEGORY_CONSTANT_BUFFER == 2);
+static_assert(SLANG_PARAMETER_CATEGORY_SHADER_RESOURCE == 3);
+static_assert(SLANG_PARAMETER_CATEGORY_UNORDERED_ACCESS == 4);
+static_assert(SLANG_PARAMETER_CATEGORY_VARYING_INPUT == 5);
+static_assert(SLANG_PARAMETER_CATEGORY_VARYING_OUTPUT == 6);
+static_assert(SLANG_PARAMETER_CATEGORY_SAMPLER_STATE == 7);
+static_assert(SLANG_PARAMETER_CATEGORY_UNIFORM == 8);
+static_assert(SLANG_PARAMETER_CATEGORY_DESCRIPTOR_TABLE_SLOT == 9);
+static_assert(SLANG_PARAMETER_CATEGORY_PUSH_CONSTANT_BUFFER == 11);
+static_assert(SLANG_PARAMETER_CATEGORY_REGISTER_SPACE == 12);
+static_assert(SLANG_PARAMETER_CATEGORY_SUBPASS == 21);
+static_assert(SLANG_PARAMETER_CATEGORY_METAL_PAYLOAD == 24);
+static_assert(SLANG_PARAMETER_CATEGORY_COUNT == 25);
+
+static_assert(SLANG_LAYOUT_RULES_DEFAULT == 0);
+static_assert(SLANG_LAYOUT_RULES_METAL_ARGUMENT_BUFFER_TIER_2 == 1);
+static_assert(SLANG_LAYOUT_RULES_DEFAULT_STRUCTURED_BUFFER == 2);
+static_assert(SLANG_LAYOUT_RULES_DEFAULT_CONSTANT_BUFFER == 3);
+
 bool sameGuid(const SlangUUID& left, const SlangUUID& right) noexcept
 {
     return std::memcmp(&left, &right, sizeof(SlangUUID)) == 0;
@@ -78,10 +203,28 @@ bool sameGuid(const SlangUUID& left, const SlangUUID& right) noexcept
 class RawFileSystem final : public ISlangFileSystem
 {
 public:
-    RawFileSystem(SlangLoadFileFunc callback, void* callbackUserData)
+    RawFileSystem(
+        SlangLoadFileFunc callback,
+        void* callbackUserData,
+        SlangDestroyUserDataFunc destroyUserData)
         : m_callback(callback)
         , m_callbackUserData(callbackUserData)
+        , m_destroyUserData(destroyUserData)
     {}
+
+    ~RawFileSystem()
+    {
+        if (!m_destroyUserData)
+            return;
+        try
+        {
+            m_destroyUserData(m_callbackUserData);
+        }
+        catch (...)
+        {
+            // Destructors across the C ABI must never throw.
+        }
+    }
 
     SLANG_NO_THROW SlangResult SLANG_MCALL queryInterface(
         SlangUUID const& uuid,
@@ -142,6 +285,7 @@ private:
     std::atomic<uint32_t> m_refCount = 1;
     SlangLoadFileFunc m_callback = nullptr;
     void* m_callbackUserData = nullptr;
+    SlangDestroyUserDataFunc m_destroyUserData = nullptr;
 };
 
 } // namespace
@@ -386,12 +530,25 @@ SLANG_C_API SlangResult slang_file_system_create(
     {
         SlangLoadFileFunc callback = nullptr;
         void* callbackUserData = nullptr;
+        SlangDestroyUserDataFunc destroyUserData = nullptr;
         if (desc)
         {
-            callback = desc->loadFile;
-            callbackUserData = desc->loadFileUserData;
+            const std::size_t descSize = desc->structureSize;
+            if (descSize == 0 ||
+                descSize >= offsetof(SlangFileSystemDesc, loadFile) + sizeof(desc->loadFile))
+                callback = desc->loadFile;
+            if (descSize == 0 ||
+                descSize >= offsetof(SlangFileSystemDesc, loadFileUserData) +
+                                sizeof(desc->loadFileUserData))
+                callbackUserData = desc->loadFileUserData;
+            if (descSize >= offsetof(SlangFileSystemDesc, destroyUserData) +
+                                sizeof(desc->destroyUserData))
+                destroyUserData = desc->destroyUserData;
         }
-        auto native = std::make_unique<RawFileSystem>(callback, callbackUserData);
+        auto native = std::make_unique<RawFileSystem>(
+            callback,
+            callbackUserData,
+            destroyUserData);
         *outFileSystem = static_cast<ISlangFileSystem*>(native.release());
         return SLANG_OK;
     }

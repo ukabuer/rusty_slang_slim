@@ -21,7 +21,7 @@ extern "C"
 #    define SLANG_C_API
 #endif
 
-#define SLANG_C_API_ABI_VERSION 1u
+#define SLANG_C_API_ABI_VERSION 2u
 
 /*
  * Stable Slang-shaped C ABI
@@ -59,6 +59,8 @@ typedef uint32_t SlangMatrixLayoutModeIntegral;
 typedef uint32_t SlangMatrixLayoutMode;
 typedef uint32_t SlangStageIntegral;
 typedef uint32_t SlangStage;
+typedef int32_t SlangSourceLanguageIntegral;
+typedef int32_t SlangSourceLanguage;
 
 #    define SLANG_FACILITY_WIN_GENERAL 0
 #    define SLANG_FACILITY_WIN_API 7
@@ -158,6 +160,19 @@ enum
     SLANG_STAGE_COUNT = 17,
     SLANG_STAGE_PIXEL = SLANG_STAGE_FRAGMENT,
     SLANG_PROFILE_UNKNOWN = 0,
+
+    SLANG_SOURCE_LANGUAGE_UNKNOWN = 0,
+    SLANG_SOURCE_LANGUAGE_SLANG = 1,
+    SLANG_SOURCE_LANGUAGE_HLSL = 2,
+    SLANG_SOURCE_LANGUAGE_GLSL = 3,
+    SLANG_SOURCE_LANGUAGE_C = 4,
+    SLANG_SOURCE_LANGUAGE_CPP = 5,
+    SLANG_SOURCE_LANGUAGE_CUDA = 6,
+    SLANG_SOURCE_LANGUAGE_SPIRV = 7,
+    SLANG_SOURCE_LANGUAGE_METAL = 8,
+    SLANG_SOURCE_LANGUAGE_WGSL = 9,
+    SLANG_SOURCE_LANGUAGE_LLVM = 10,
+    SLANG_SOURCE_LANGUAGE_COUNT_OF = 11,
 };
 
 #    ifndef SLANG_API_VERSION
@@ -382,6 +397,11 @@ enum
 {
     COMPILER_OPTION_VALUE_INT = 0,
     COMPILER_OPTION_VALUE_STRING = 1,
+    COMPILER_OPTION_LANGUAGE = 7,
+    COMPILER_OPTION_MATRIX_LAYOUT_COLUMN = 8,
+    COMPILER_OPTION_MATRIX_LAYOUT_ROW = 9,
+    COMPILER_OPTION_EMIT_SPIRV_DIRECTLY = 58,
+    COMPILER_OPTION_EMIT_REFLECTION_JSON = 110,
 };
 
 typedef struct CompilerOptionValue
@@ -451,14 +471,23 @@ typedef SlangSessionDesc SessionDesc;
 
 /**
  * Callback-shaped projection of ISlangFileSystem::loadFile. Slang invokes
- * this synchronously while loading a module; the adapter does not own
- * `userData`, so its owner must outlive every Slang object that can retain the
- * file-system handle.
+ * this synchronously while loading a module. When `destroyUserData` is null,
+ * the adapter does not own `userData`, so its owner must outlive every Slang
+ * object that can retain the file-system handle.
  */
 typedef SlangResult (*SlangLoadFileFunc)(
     void* userData,
     const char* path,
     ISlangBlob** outBlob);
+
+/**
+ * Optional destructor callback invoked when the final COM reference to a
+ * file-system adapter created by `slang_file_system_create` is released.
+ * Callers must set `structureSize` to `sizeof(SlangFileSystemDesc)` to enable
+ * this field (a zero `structureSize` ignores it for legacy compatibility).
+ * It is not called if `slang_file_system_create` fails.
+ */
+typedef void (*SlangDestroyUserDataFunc)(void* userData);
 
 /** ABI-only adapter description for an ISlangFileSystem implementation. */
 typedef struct SlangFileSystemDesc
@@ -466,6 +495,7 @@ typedef struct SlangFileSystemDesc
     size_t structureSize;
     SlangLoadFileFunc loadFile;
     void* loadFileUserData;
+    SlangDestroyUserDataFunc destroyUserData;
 } SlangFileSystemDesc;
 
 /* C has no namespace syntax for the upstream interfaces. These opaque

@@ -18,7 +18,7 @@
 use core::ffi::{c_char, c_void};
 
 /// Version of the stable C ABI exported by the native artifact.
-pub const ABI_VERSION: u32 = 1;
+pub const ABI_VERSION: u32 = 2;
 pub const SLANG_C_API_ABI_VERSION: u32 = ABI_VERSION;
 
 /// SlangResult uses HRESULT semantics: negative values indicate failure;
@@ -46,6 +46,8 @@ pub type SlangCompileTargetIntegral = i32;
 pub type SlangCompileTarget = i32;
 pub type SlangStageIntegral = u32;
 pub type SlangStage = u32;
+pub type SlangSourceLanguageIntegral = i32;
+pub type SlangSourceLanguage = i32;
 pub type SlangTargetFlags = u32;
 pub type SlangFloatingPointModeIntegral = u32;
 pub type SlangFloatingPointMode = u32;
@@ -149,10 +151,24 @@ pub const SLANG_STAGE_DISPATCH: SlangStage = 15;
 pub const SLANG_STAGE_NODE: SlangStage = 16;
 pub const SLANG_STAGE_COUNT: SlangStage = 17;
 
+pub const SLANG_SOURCE_LANGUAGE_UNKNOWN: SlangSourceLanguage = 0;
+pub const SLANG_SOURCE_LANGUAGE_SLANG: SlangSourceLanguage = 1;
+pub const SLANG_SOURCE_LANGUAGE_HLSL: SlangSourceLanguage = 2;
+pub const SLANG_SOURCE_LANGUAGE_GLSL: SlangSourceLanguage = 3;
+pub const SLANG_SOURCE_LANGUAGE_C: SlangSourceLanguage = 4;
+pub const SLANG_SOURCE_LANGUAGE_CPP: SlangSourceLanguage = 5;
+pub const SLANG_SOURCE_LANGUAGE_CUDA: SlangSourceLanguage = 6;
+pub const SLANG_SOURCE_LANGUAGE_SPIRV: SlangSourceLanguage = 7;
+pub const SLANG_SOURCE_LANGUAGE_METAL: SlangSourceLanguage = 8;
+pub const SLANG_SOURCE_LANGUAGE_WGSL: SlangSourceLanguage = 9;
+pub const SLANG_SOURCE_LANGUAGE_LLVM: SlangSourceLanguage = 10;
+pub const SLANG_SOURCE_LANGUAGE_COUNT_OF: SlangSourceLanguage = 11;
+
 pub type CompilerOptionName = i32;
 pub type CompilerOptionValueKind = i32;
 pub const COMPILER_OPTION_VALUE_INT: CompilerOptionValueKind = 0;
 pub const COMPILER_OPTION_VALUE_STRING: CompilerOptionValueKind = 1;
+pub const COMPILER_OPTION_LANGUAGE: CompilerOptionName = 7;
 pub const COMPILER_OPTION_MATRIX_LAYOUT_COLUMN: CompilerOptionName = 8;
 pub const COMPILER_OPTION_MATRIX_LAYOUT_ROW: CompilerOptionName = 9;
 pub const COMPILER_OPTION_EMIT_SPIRV_DIRECTLY: CompilerOptionName = 58;
@@ -236,6 +252,7 @@ pub struct SlangFileSystemDesc {
     pub structure_size: usize,
     pub load_file: Option<SlangLoadFileFunc>,
     pub load_file_user_data: *mut c_void,
+    pub destroy_user_data: Option<SlangDestroyUserDataFunc>,
 }
 
 pub type GlobalSessionDesc = SlangGlobalSessionDesc;
@@ -249,6 +266,8 @@ pub type SlangLoadFileFunc = unsafe extern "C" fn(
     path: *const c_char,
     out_blob: *mut *mut ISlangBlob,
 ) -> SlangResult;
+
+pub type SlangDestroyUserDataFunc = unsafe extern "C" fn(user_data: *mut c_void);
 
 #[repr(C)]
 pub struct IGlobalSession {
@@ -733,15 +752,15 @@ unsafe extern "C" {
 pub mod slang {
     pub use super::{
         COMPILER_OPTION_EMIT_REFLECTION_JSON, COMPILER_OPTION_EMIT_SPIRV_DIRECTLY,
-        COMPILER_OPTION_MATRIX_LAYOUT_COLUMN, COMPILER_OPTION_MATRIX_LAYOUT_ROW,
-        COMPILER_OPTION_VALUE_INT, COMPILER_OPTION_VALUE_STRING, K_DEFAULT_TARGET_FLAGS,
-        K_SESSION_FLAGS_NONE, SLANG_ACCELERATION_STRUCTURE, SLANG_API_VERSION,
-        SLANG_BYTE_ADDRESS_BUFFER, SLANG_C_SOURCE, SLANG_CPP_HEADER, SLANG_CPP_PYTORCH_BINDING,
-        SLANG_CPP_SOURCE, SLANG_CUDA_HEADER, SLANG_CUDA_OBJECT_CODE, SLANG_CUDA_SOURCE, SLANG_DXBC,
-        SLANG_DXBC_ASM, SLANG_DXIL, SLANG_DXIL_ASM, SLANG_E_CANNOT_OPEN, SLANG_E_INVALID_ARG,
-        SLANG_E_INVALID_HANDLE, SLANG_E_NO_INTERFACE, SLANG_E_NOT_AVAILABLE, SLANG_E_NOT_FOUND,
-        SLANG_E_NOT_IMPLEMENTED, SLANG_E_OUT_OF_MEMORY, SLANG_FAIL,
-        SLANG_FLOATING_POINT_MODE_DEFAULT, SLANG_FLOATING_POINT_MODE_FAST,
+        COMPILER_OPTION_LANGUAGE, COMPILER_OPTION_MATRIX_LAYOUT_COLUMN,
+        COMPILER_OPTION_MATRIX_LAYOUT_ROW, COMPILER_OPTION_VALUE_INT, COMPILER_OPTION_VALUE_STRING,
+        K_DEFAULT_TARGET_FLAGS, K_SESSION_FLAGS_NONE, SLANG_ACCELERATION_STRUCTURE,
+        SLANG_API_VERSION, SLANG_BYTE_ADDRESS_BUFFER, SLANG_C_SOURCE, SLANG_CPP_HEADER,
+        SLANG_CPP_PYTORCH_BINDING, SLANG_CPP_SOURCE, SLANG_CUDA_HEADER, SLANG_CUDA_OBJECT_CODE,
+        SLANG_CUDA_SOURCE, SLANG_DXBC, SLANG_DXBC_ASM, SLANG_DXIL, SLANG_DXIL_ASM,
+        SLANG_E_CANNOT_OPEN, SLANG_E_INVALID_ARG, SLANG_E_INVALID_HANDLE, SLANG_E_NO_INTERFACE,
+        SLANG_E_NOT_AVAILABLE, SLANG_E_NOT_FOUND, SLANG_E_NOT_IMPLEMENTED, SLANG_E_OUT_OF_MEMORY,
+        SLANG_FAIL, SLANG_FLOATING_POINT_MODE_DEFAULT, SLANG_FLOATING_POINT_MODE_FAST,
         SLANG_FLOATING_POINT_MODE_PRECISE, SLANG_GLSL, SLANG_GLSL_VULKAN_DEPRECATED,
         SLANG_GLSL_VULKAN_ONE_DESC_DEPRECATED, SLANG_HLSL, SLANG_HOST_CPP_SOURCE,
         SLANG_HOST_EXECUTABLE, SLANG_HOST_HOST_CALLABLE, SLANG_HOST_LLVM_IR,
@@ -786,14 +805,19 @@ pub mod slang {
         SLANG_SCALAR_TYPE_INT64, SLANG_SCALAR_TYPE_INTPTR, SLANG_SCALAR_TYPE_NONE,
         SLANG_SCALAR_TYPE_UINT8, SLANG_SCALAR_TYPE_UINT16, SLANG_SCALAR_TYPE_UINT32,
         SLANG_SCALAR_TYPE_UINT64, SLANG_SCALAR_TYPE_UINTPTR, SLANG_SCALAR_TYPE_VOID,
-        SLANG_SHADER_HOST_CALLABLE, SLANG_SHADER_LLVM_IR, SLANG_SHADER_SHARED_LIBRARY, SLANG_SPIRV,
-        SLANG_SPIRV_ASM, SLANG_STAGE_AMPLIFICATION, SLANG_STAGE_ANY_HIT, SLANG_STAGE_CALLABLE,
-        SLANG_STAGE_CLOSEST_HIT, SLANG_STAGE_COMPUTE, SLANG_STAGE_COUNT, SLANG_STAGE_DISPATCH,
-        SLANG_STAGE_DOMAIN, SLANG_STAGE_FRAGMENT, SLANG_STAGE_GEOMETRY, SLANG_STAGE_HULL,
-        SLANG_STAGE_INTERSECTION, SLANG_STAGE_MESH, SLANG_STAGE_MISS, SLANG_STAGE_NODE,
-        SLANG_STAGE_NONE, SLANG_STAGE_PIXEL, SLANG_STAGE_RAY_GENERATION, SLANG_STAGE_VERTEX,
-        SLANG_STRUCTURED_BUFFER, SLANG_TARGET_COUNT_OF, SLANG_TARGET_FLAG_DUMP_IR,
-        SLANG_TARGET_FLAG_GENERATE_SPIRV_DIRECTLY, SLANG_TARGET_FLAG_GENERATE_WHOLE_PROGRAM,
+        SLANG_SHADER_HOST_CALLABLE, SLANG_SHADER_LLVM_IR, SLANG_SHADER_SHARED_LIBRARY,
+        SLANG_SOURCE_LANGUAGE_C, SLANG_SOURCE_LANGUAGE_COUNT_OF, SLANG_SOURCE_LANGUAGE_CPP,
+        SLANG_SOURCE_LANGUAGE_CUDA, SLANG_SOURCE_LANGUAGE_GLSL, SLANG_SOURCE_LANGUAGE_HLSL,
+        SLANG_SOURCE_LANGUAGE_LLVM, SLANG_SOURCE_LANGUAGE_METAL, SLANG_SOURCE_LANGUAGE_SLANG,
+        SLANG_SOURCE_LANGUAGE_SPIRV, SLANG_SOURCE_LANGUAGE_UNKNOWN, SLANG_SOURCE_LANGUAGE_WGSL,
+        SLANG_SPIRV, SLANG_SPIRV_ASM, SLANG_STAGE_AMPLIFICATION, SLANG_STAGE_ANY_HIT,
+        SLANG_STAGE_CALLABLE, SLANG_STAGE_CLOSEST_HIT, SLANG_STAGE_COMPUTE, SLANG_STAGE_COUNT,
+        SLANG_STAGE_DISPATCH, SLANG_STAGE_DOMAIN, SLANG_STAGE_FRAGMENT, SLANG_STAGE_GEOMETRY,
+        SLANG_STAGE_HULL, SLANG_STAGE_INTERSECTION, SLANG_STAGE_MESH, SLANG_STAGE_MISS,
+        SLANG_STAGE_NODE, SLANG_STAGE_NONE, SLANG_STAGE_PIXEL, SLANG_STAGE_RAY_GENERATION,
+        SLANG_STAGE_VERTEX, SLANG_STRUCTURED_BUFFER, SLANG_TARGET_COUNT_OF,
+        SLANG_TARGET_FLAG_DUMP_IR, SLANG_TARGET_FLAG_GENERATE_SPIRV_DIRECTLY,
+        SLANG_TARGET_FLAG_GENERATE_WHOLE_PROGRAM,
         SLANG_TARGET_FLAG_PARAMETER_BLOCKS_USE_REGISTER_SPACES, SLANG_TARGET_NONE,
         SLANG_TARGET_UNKNOWN, SLANG_TEXTURE_1D, SLANG_TEXTURE_1D_ARRAY, SLANG_TEXTURE_2D,
         SLANG_TEXTURE_2D_ARRAY, SLANG_TEXTURE_2D_MULTISAMPLE, SLANG_TEXTURE_2D_MULTISAMPLE_ARRAY,
@@ -816,14 +840,15 @@ pub mod slang {
         IComponentType, IEntryPoint, IGlobalSession, IModule, ISession, ISlangBlob,
         ISlangFileSystem, Module, PreprocessorMacroDesc, ProgramLayout, Session, SessionDesc,
         SessionFlags, SlangCompileRequest, SlangCompileTarget, SlangCompileTargetIntegral,
-        SlangFileSystemDesc, SlangFloatingPointMode, SlangFloatingPointModeIntegral,
-        SlangGlobalSessionDesc, SlangInt, SlangInt32, SlangLayoutRules, SlangLineDirectiveMode,
-        SlangLineDirectiveModeIntegral, SlangLoadFileFunc, SlangMatrixLayoutMode,
-        SlangMatrixLayoutModeIntegral, SlangParameterCategory, SlangPreprocessorMacroDesc,
-        SlangProfileID, SlangProfileIDIntegral, SlangProgramLayout, SlangReflection,
-        SlangReflectionEntryPoint, SlangReflectionParameter, SlangReflectionType,
-        SlangReflectionTypeLayout, SlangReflectionVariable, SlangReflectionVariableLayout,
-        SlangResourceAccess, SlangResourceShape, SlangResult, SlangScalarType, SlangSessionDesc,
+        SlangDestroyUserDataFunc, SlangFileSystemDesc, SlangFloatingPointMode,
+        SlangFloatingPointModeIntegral, SlangGlobalSessionDesc, SlangInt, SlangInt32,
+        SlangLayoutRules, SlangLineDirectiveMode, SlangLineDirectiveModeIntegral,
+        SlangLoadFileFunc, SlangMatrixLayoutMode, SlangMatrixLayoutModeIntegral,
+        SlangParameterCategory, SlangPreprocessorMacroDesc, SlangProfileID, SlangProfileIDIntegral,
+        SlangProgramLayout, SlangReflection, SlangReflectionEntryPoint, SlangReflectionParameter,
+        SlangReflectionType, SlangReflectionTypeLayout, SlangReflectionVariable,
+        SlangReflectionVariableLayout, SlangResourceAccess, SlangResourceShape, SlangResult,
+        SlangScalarType, SlangSessionDesc, SlangSourceLanguage, SlangSourceLanguageIntegral,
         SlangStage, SlangStageIntegral, SlangTargetDesc, SlangTargetFlags, SlangTypeKind,
         SlangUInt, SlangUInt32, TargetDesc,
     };

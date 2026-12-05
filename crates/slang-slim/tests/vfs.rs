@@ -1,7 +1,10 @@
 #![cfg(feature = "native")]
 
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use slang_slim::{
     FileSystem, GlobalSession, SLANG_E_CANNOT_OPEN, SLANG_E_NOT_FOUND, SLANG_FAIL, SLANG_SPIRV,
@@ -116,5 +119,51 @@ float4 main_value() { return 1.0.xxxx; }
     };
     assert_eq!(error.status(), SLANG_FAIL);
     assert!(error.diagnostics().to_string_lossy().contains("panic.hlsl"));
+    Ok(())
+}
+
+#[test]
+fn vfs_user_data_drops_when_final_com_reference_releases() -> Result<(), Box<dyn std::error::Error>>
+{
+    struct DropGuard(Arc<AtomicBool>);
+    impl Drop for DropGuard {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
+
+    let dropped = Arc::new(AtomicBool::new(false));
+    let guard = DropGuard(Arc::clone(&dropped));
+    let file_system = FileSystem::new(move |path: &str| {
+        let _keep = &guard;
+        if path.ends_with("shared.hlsl") {
+            Ok(b"float4 ok() { return 1.0.xxxx; }\n".to_vec())
+        } else {
+            Err(SLANG_E_NOT_FOUND)
+        }
+    })?;
+
+    let session = create_spirv_session(&file_system)?;
+    drop(file_system);
+    assert!(
+        !dropped.load(Ordering::SeqCst),
+        "VFS state must stay alive while the session holds a COM reference"
+    );
+
+    let module = session
+        .load_module_from_source(
+            "vfs_drop",
+            "vfs_drop.hlsl",
+            br#"#include "shared.hlsl"
+float4 main_value() { return ok(); }
+"#,
+        )?
+        .value;
+    drop(module);
+    drop(session);
+    assert!(
+        dropped.load(Ordering::SeqCst),
+        "VFS state must drop once Slang releases the final COM reference"
+    );
     Ok(())
 }

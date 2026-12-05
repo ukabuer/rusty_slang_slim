@@ -1,17 +1,20 @@
 use std::{
     ffi::{CStr, CString},
-    ptr,
+    fmt, ptr,
     rc::Rc,
-    sync::Arc,
 };
 
 use slang_slim_sys as sys;
 
 use crate::{
-    Error, Output, Result,
-    component::{Component, ComponentType, CompositeComponentType, Module},
-    error::{RawBlob, finish, is_success},
-    vfs::{FileSystem, VfsKeepAlive},
+    Blob, Error, Output, Result,
+    component::{ComponentType, CompositeComponentType, Module},
+    error::{finish_handle, is_success},
+    types::{
+        CompileTarget, CompilerOptionName, FloatingPointMode, LanguageVersion, LineDirectiveMode,
+        MatrixLayoutMode, ProfileId, SessionFlags, SourceLanguage, TargetFlags,
+    },
+    vfs::FileSystem,
 };
 
 /// Options passed when creating a Slang global session.
@@ -20,7 +23,7 @@ pub struct GlobalSessionDesc {
     /// Slang API version requested by the caller.
     pub api_version: u32,
     /// Minimum Slang language version accepted by the session.
-    pub min_language_version: u32,
+    pub min_language_version: LanguageVersion,
     /// Whether GLSL support should be enabled in the global session.
     pub enable_glsl: bool,
 }
@@ -29,7 +32,7 @@ impl Default for GlobalSessionDesc {
     fn default() -> Self {
         Self {
             api_version: sys::SLANG_API_VERSION,
-            min_language_version: sys::SLANG_LANGUAGE_VERSION_2025,
+            min_language_version: LanguageVersion::V2025,
             enable_glsl: false,
         }
     }
@@ -40,7 +43,7 @@ impl GlobalSessionDesc {
         sys::SlangGlobalSessionDesc {
             structure_size: std::mem::size_of::<sys::SlangGlobalSessionDesc>() as u32,
             api_version: self.api_version,
-            min_language_version: self.min_language_version,
+            min_language_version: self.min_language_version.as_raw(),
             enable_glsl: self.enable_glsl as u8,
             _enable_glsl_padding: [0; 3],
             reserved: [0; 16],
@@ -54,13 +57,13 @@ pub enum CompilerOption {
     /// An integer option. `value1` is available for options that use two
     /// integer fields.
     Int {
-        name: sys::CompilerOptionName,
+        name: CompilerOptionName,
         value0: i32,
         value1: i32,
     },
     /// A string option with an optional second string field.
     String {
-        name: sys::CompilerOptionName,
+        name: CompilerOptionName,
         value0: String,
         value1: Option<String>,
     },
@@ -68,7 +71,7 @@ pub enum CompilerOption {
 
 impl CompilerOption {
     /// Creates a single-value integer compiler option.
-    pub fn int(name: sys::CompilerOptionName, value: i32) -> Self {
+    pub fn int(name: CompilerOptionName, value: i32) -> Self {
         Self::Int {
             name,
             value0: value,
@@ -77,7 +80,7 @@ impl CompilerOption {
     }
 
     /// Creates an integer compiler option with two values.
-    pub fn int_pair(name: sys::CompilerOptionName, value0: i32, value1: i32) -> Self {
+    pub fn int_pair(name: CompilerOptionName, value0: i32, value1: i32) -> Self {
         Self::Int {
             name,
             value0,
@@ -85,8 +88,13 @@ impl CompilerOption {
         }
     }
 
+    /// Explicitly selects the input source language dialect.
+    pub fn language(language: SourceLanguage) -> Self {
+        Self::int(CompilerOptionName::LANGUAGE, language.as_raw())
+    }
+
     /// Creates a string compiler option.
-    pub fn string(name: sys::CompilerOptionName, value: impl Into<String>) -> Self {
+    pub fn string(name: CompilerOptionName, value: impl Into<String>) -> Self {
         Self::String {
             name,
             value0: value.into(),
@@ -96,7 +104,7 @@ impl CompilerOption {
 
     /// Creates a string compiler option with two string values.
     pub fn string_pair(
-        name: sys::CompilerOptionName,
+        name: CompilerOptionName,
         value0: impl Into<String>,
         value1: impl Into<String>,
     ) -> Self {
@@ -110,6 +118,7 @@ impl CompilerOption {
 
 struct RawCompilerOptions {
     entries: Vec<sys::CompilerOptionEntry>,
+    len: u32,
     // CString owns the allocations referenced by entries. Moving a CString
     // does not move its NUL-terminated allocation, so the pointers remain
     // valid while this storage is alive.
@@ -118,6 +127,7 @@ struct RawCompilerOptions {
 
 impl RawCompilerOptions {
     fn new(options: &[CompilerOption]) -> Result<Self> {
+        let len = u32::try_from(options.len()).map_err(|_| Error::invalid_argument())?;
         let mut entries = Vec::with_capacity(options.len());
         let mut strings = Vec::new();
 
@@ -128,7 +138,7 @@ impl RawCompilerOptions {
                     value0,
                     value1,
                 } => sys::CompilerOptionEntry {
-                    name: *name,
+                    name: name.as_raw(),
                     value: sys::CompilerOptionValue {
                         kind: sys::COMPILER_OPTION_VALUE_INT,
                         int_value0: *value0,
@@ -156,7 +166,7 @@ impl RawCompilerOptions {
                     };
 
                     sys::CompilerOptionEntry {
-                        name: *name,
+                        name: name.as_raw(),
                         value: sys::CompilerOptionValue {
                             kind: sys::COMPILER_OPTION_VALUE_STRING,
                             int_value0: 0,
@@ -170,7 +180,11 @@ impl RawCompilerOptions {
             entries.push(entry);
         }
 
-        Ok(Self { entries, strings })
+        Ok(Self {
+            entries,
+            len,
+            strings,
+        })
     }
 
     fn as_ptr(&self) -> *const sys::CompilerOptionEntry {
@@ -182,7 +196,7 @@ impl RawCompilerOptions {
     }
 
     fn len(&self) -> u32 {
-        self.entries.len() as u32
+        self.len
     }
 
     fn keep_strings_alive(&self) {
@@ -195,43 +209,44 @@ impl RawCompilerOptions {
 /// A code-generation target in a [`SessionDesc`].
 #[derive(Clone, Debug)]
 pub struct TargetDesc {
-    pub format: sys::SlangCompileTarget,
-    pub profile: sys::SlangProfileID,
-    pub flags: sys::SlangTargetFlags,
-    pub floating_point_mode: sys::SlangFloatingPointMode,
-    pub line_directive_mode: sys::SlangLineDirectiveMode,
+    pub format: CompileTarget,
+    pub profile: ProfileId,
+    pub flags: TargetFlags,
+    pub floating_point_mode: FloatingPointMode,
+    pub line_directive_mode: LineDirectiveMode,
     pub force_glsl_scalar_buffer_layout: bool,
     pub compiler_options: Vec<CompilerOption>,
 }
 
 impl TargetDesc {
     /// Creates a target with Slang's default target flags and modes.
-    pub fn new(format: sys::SlangCompileTarget, profile: sys::SlangProfileID) -> Self {
+    pub fn new(format: CompileTarget, profile: ProfileId) -> Self {
         Self {
             format,
             profile,
-            flags: sys::K_DEFAULT_TARGET_FLAGS,
-            floating_point_mode: sys::SLANG_FLOATING_POINT_MODE_DEFAULT,
-            line_directive_mode: sys::SLANG_LINE_DIRECTIVE_MODE_DEFAULT,
+            flags: TargetFlags::DEFAULT,
+            floating_point_mode: FloatingPointMode::DEFAULT,
+            line_directive_mode: LineDirectiveMode::DEFAULT,
             force_glsl_scalar_buffer_layout: false,
             compiler_options: Vec::new(),
         }
     }
 
     /// Appends a target-specific compiler option.
-    pub fn add_compiler_option(&mut self, option: CompilerOption) {
+    pub fn add_compiler_option(&mut self, option: CompilerOption) -> &mut Self {
         self.compiler_options.push(option);
+        self
     }
 
     fn to_raw(&self, options: &RawCompilerOptions) -> sys::SlangTargetDesc {
         options.keep_strings_alive();
         sys::SlangTargetDesc {
             structure_size: std::mem::size_of::<sys::SlangTargetDesc>(),
-            format: self.format,
-            profile: self.profile,
-            flags: self.flags,
-            floating_point_mode: self.floating_point_mode,
-            line_directive_mode: self.line_directive_mode,
+            format: self.format.as_raw(),
+            profile: self.profile.as_raw(),
+            flags: self.flags.as_raw(),
+            floating_point_mode: self.floating_point_mode.as_raw(),
+            line_directive_mode: self.line_directive_mode.as_raw(),
             force_glsl_scalar_buffer_layout: self.force_glsl_scalar_buffer_layout as u8,
             _force_glsl_scalar_buffer_layout_padding: [0; 3],
             compiler_option_entries: options.as_ptr(),
@@ -241,10 +256,11 @@ impl TargetDesc {
 }
 
 /// Options passed when creating a Slang session.
+#[derive(Clone, Debug)]
 pub struct SessionDesc<'a> {
     pub targets: Vec<TargetDesc>,
-    pub flags: sys::SessionFlags,
-    pub default_matrix_layout_mode: sys::SlangMatrixLayoutMode,
+    pub flags: SessionFlags,
+    pub default_matrix_layout_mode: MatrixLayoutMode,
     pub search_paths: Vec<String>,
     pub preprocessor_macros: Vec<(String, String)>,
     pub file_system: Option<&'a FileSystem>,
@@ -258,8 +274,8 @@ impl<'a> Default for SessionDesc<'a> {
     fn default() -> Self {
         Self {
             targets: Vec::new(),
-            flags: sys::K_SESSION_FLAGS_NONE,
-            default_matrix_layout_mode: sys::SLANG_MATRIX_LAYOUT_ROW_MAJOR,
+            flags: SessionFlags::NONE,
+            default_matrix_layout_mode: MatrixLayoutMode::ROW_MAJOR,
             search_paths: Vec::new(),
             preprocessor_macros: Vec::new(),
             file_system: None,
@@ -276,25 +292,34 @@ impl<'a> SessionDesc<'a> {
         Self::default()
     }
 
-    pub fn add_target(&mut self, target: TargetDesc) {
+    pub fn add_target(&mut self, target: TargetDesc) -> &mut Self {
         self.targets.push(target);
+        self
     }
 
-    pub fn add_search_path(&mut self, path: impl Into<String>) {
+    pub fn add_search_path(&mut self, path: impl Into<String>) -> &mut Self {
         self.search_paths.push(path.into());
+        self
     }
 
-    pub fn add_preprocessor_macro(&mut self, name: impl Into<String>, value: impl Into<String>) {
+    pub fn add_preprocessor_macro(
+        &mut self,
+        name: impl Into<String>,
+        value: impl Into<String>,
+    ) -> &mut Self {
         self.preprocessor_macros.push((name.into(), value.into()));
+        self
     }
 
     /// Appends a session-wide compiler option.
-    pub fn add_compiler_option(&mut self, option: CompilerOption) {
+    pub fn add_compiler_option(&mut self, option: CompilerOption) -> &mut Self {
         self.compiler_options.push(option);
+        self
     }
 
-    pub fn set_file_system(&mut self, file_system: &'a FileSystem) {
+    pub fn set_file_system(&mut self, file_system: &'a FileSystem) -> &mut Self {
         self.file_system = Some(file_system);
+        self
     }
 }
 
@@ -306,6 +331,15 @@ pub(crate) struct GlobalSessionInner {
 #[derive(Clone)]
 pub struct GlobalSession {
     pub(crate) inner: Rc<GlobalSessionInner>,
+}
+
+impl fmt::Debug for GlobalSession {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("GlobalSession")
+            .field("raw", &self.inner.raw)
+            .finish()
+    }
 }
 
 impl GlobalSession {
@@ -349,18 +383,21 @@ impl GlobalSession {
 
     /// Finds a profile by its Slang name, returning `None` for an unknown
     /// profile or an input containing an interior NUL byte.
-    pub fn find_profile(&self, name: &str) -> Option<sys::SlangProfileID> {
+    pub fn find_profile(&self, name: &str) -> Option<ProfileId> {
         let name = CString::new(name).ok()?;
         let profile = unsafe {
             sys::slang_global_session_find_profile(self.inner.raw.as_ptr(), name.as_ptr())
         };
-        (profile != sys::SLANG_PROFILE_UNKNOWN).then_some(profile)
+        (profile != sys::SLANG_PROFILE_UNKNOWN).then_some(ProfileId::from_raw(profile))
     }
 
     /// Checks whether a target is supported by this Slang build.
-    pub fn check_compile_target_support(&self, target: sys::SlangCompileTarget) -> Result<()> {
+    pub fn check_compile_target_support(&self, target: CompileTarget) -> Result<()> {
         let status = unsafe {
-            sys::slang_global_session_check_compile_target_support(self.inner.raw.as_ptr(), target)
+            sys::slang_global_session_check_compile_target_support(
+                self.inner.raw.as_ptr(),
+                target.as_raw(),
+            )
         };
         if is_success(status) {
             Ok(())
@@ -407,15 +444,12 @@ impl GlobalSession {
         let raw_session_options = RawCompilerOptions::new(&desc.compiler_options)?;
 
         let file_system = desc.file_system.map(|file_system| file_system.raw());
-        let vfs_state = desc
-            .file_system
-            .map(|file_system| file_system.inner.state.clone());
         let raw_desc = sys::SlangSessionDesc {
             structure_size: std::mem::size_of::<sys::SlangSessionDesc>(),
             targets: non_empty_ptr(raw_targets.as_ptr(), raw_targets.len()),
             target_count: count_as_int(raw_targets.len())?,
-            flags: desc.flags,
-            default_matrix_layout_mode: desc.default_matrix_layout_mode,
+            flags: desc.flags.as_raw(),
+            default_matrix_layout_mode: desc.default_matrix_layout_mode.as_raw(),
             search_paths: non_empty_ptr(search_path_ptrs.as_ptr(), search_path_ptrs.len()),
             search_path_count: count_as_int(search_path_ptrs.len())?,
             preprocessor_macros: non_empty_ptr(raw_macros.as_ptr(), raw_macros.len()),
@@ -447,7 +481,6 @@ impl GlobalSession {
             inner: Rc::new(SessionInner {
                 raw,
                 _global: self.inner.clone(),
-                _vfs_state: vfs_state,
             }),
         })
     }
@@ -462,13 +495,21 @@ impl Drop for GlobalSessionInner {
 pub(crate) struct SessionInner {
     pub(crate) raw: ptr::NonNull<sys::ISession>,
     pub(crate) _global: Rc<GlobalSessionInner>,
-    pub(crate) _vfs_state: Option<Arc<dyn VfsKeepAlive>>,
 }
 
 /// A Slang compilation session.
 #[derive(Clone)]
 pub struct Session {
     pub(crate) inner: Rc<SessionInner>,
+}
+
+impl fmt::Debug for Session {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter
+            .debug_struct("Session")
+            .field("raw", &self.inner.raw)
+            .finish()
+    }
 }
 
 impl Session {
@@ -481,7 +522,7 @@ impl Session {
     ) -> Result<Output<Module>> {
         let module_name = make_cstring(module_name)?;
         let path = make_cstring(path)?;
-        let source = RawBlob::new(source)?;
+        let source = Blob::from_bytes(source)?;
         let mut diagnostics = ptr::null_mut();
         let mut raw_module = ptr::null_mut();
         let status = unsafe {
@@ -495,47 +536,40 @@ impl Session {
             )
         };
 
-        let Some(raw_module) = ptr::NonNull::new(raw_module.cast::<sys::IComponentType>()) else {
-            return Err(Error::from_status_and_diagnostics(
-                if is_success(status) {
-                    sys::SLANG_FAIL
-                } else {
-                    status
-                },
-                crate::error::diagnostics_from_raw(diagnostics),
-            ));
-        };
-        if !is_success(status) {
-            unsafe { sys::slang_component_type_destroy(raw_module.as_ptr()) };
-            return Err(Error::from_status_and_diagnostics(
+        unsafe {
+            finish_handle(
                 status,
-                crate::error::diagnostics_from_raw(diagnostics),
-            ));
+                raw_module.cast::<sys::IComponentType>(),
+                diagnostics,
+                sys::slang_component_type_destroy,
+                |raw_module| Module {
+                    component: ComponentType::from_raw(raw_module, self.inner.clone()),
+                },
+            )
         }
-        finish(
-            status,
-            Module {
-                component: ComponentType::from_raw(raw_module, self.inner.clone()),
-            },
-            diagnostics,
-        )
     }
 
     /// Creates a composite component from modules, entry points, or already
     /// composed components.
-    pub fn create_composite_component_type(
+    ///
+    /// Accepts any iterator of borrowed component references (such as `[&vertex,
+    /// &fragment]`, `&[&vertex, &fragment]`, or heterogeneous `&[&dyn
+    /// Component]` slices).
+    pub fn create_composite_component_type<'a, I, C>(
         &self,
-        components: &[&dyn Component],
-    ) -> Result<Output<CompositeComponentType>> {
-        let raw_components: Vec<_> = components
-            .iter()
-            .map(|component| component.as_component_type().inner.raw.as_ptr())
-            .collect();
-        if components
-            .iter()
-            .any(|component| !Rc::ptr_eq(&component.as_component_type().inner.session, &self.inner))
-        {
-            return Err(Error::invalid_argument());
+        components: I,
+    ) -> Result<Output<CompositeComponentType>>
+    where
+        I: IntoIterator<Item = &'a C>,
+        C: AsRef<ComponentType> + ?Sized + 'a,
+    {
+        let mut raw_components = Vec::new();
+        for component in components {
+            let component = component.as_ref();
+            if !Rc::ptr_eq(&component.inner.session, &self.inner) {
+                return Err(Error::invalid_argument());
+            }
+            raw_components.push(component.inner.raw.as_ptr());
         }
         let mut raw_component = ptr::null_mut();
         let mut diagnostics = ptr::null_mut();
@@ -548,38 +582,22 @@ impl Session {
                 &mut diagnostics,
             )
         };
-        let Some(raw_component) = ptr::NonNull::new(raw_component) else {
-            return Err(Error::from_status_and_diagnostics(
-                if is_success(status) {
-                    sys::SLANG_FAIL
-                } else {
-                    status
-                },
-                crate::error::diagnostics_from_raw(diagnostics),
-            ));
-        };
-        if !is_success(status) {
-            unsafe { sys::slang_component_type_destroy(raw_component.as_ptr()) };
-            return Err(Error::from_status_and_diagnostics(
+        unsafe {
+            finish_handle(
                 status,
-                crate::error::diagnostics_from_raw(diagnostics),
-            ));
+                raw_component,
+                diagnostics,
+                sys::slang_component_type_destroy,
+                |raw_component| CompositeComponentType {
+                    component: ComponentType::from_raw(raw_component, self.inner.clone()),
+                },
+            )
         }
-        finish(
-            status,
-            CompositeComponentType {
-                component: ComponentType::from_raw(raw_component, self.inner.clone()),
-            },
-            diagnostics,
-        )
     }
 }
 
 impl Drop for SessionInner {
     fn drop(&mut self) {
-        // `_vfs_state` is dropped after this destructor body, so callback
-        // state remains valid while Slang releases the session and any
-        // internally retained file-system reference.
         unsafe { sys::slang_session_destroy(self.raw.as_ptr()) };
     }
 }

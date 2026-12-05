@@ -24,7 +24,7 @@ def read_native_archive(archive, target, version=None):
         raise ValueError(f"Native package has no {MANIFEST_NAME}")
     manifest = json.loads(archive.read(entries[MANIFEST_NAME]))
     if (not isinstance(manifest, dict) or manifest.get("schema_version") != 1
-            or manifest.get("abi_version") != 1 or manifest.get("package") != "slang-slim-native"
+            or manifest.get("abi_version") not in (1, 2) or manifest.get("package") != "slang-slim-native"
             or manifest.get("target") != target
             or (version is not None and manifest.get("version") != version)):
         raise ValueError("Native manifest does not match the requested package")

@@ -9,7 +9,7 @@ use std::{
 
 #[cfg(feature = "native")]
 use slang_slim::{
-    Component, FileSystem, GlobalSession, SLANG_E_NOT_FOUND, SLANG_SPIRV, SLANG_STAGE_COMPUTE,
+    FileSystem, GlobalSession, SLANG_E_NOT_FOUND, SLANG_SPIRV, SLANG_STAGE_COMPUTE,
     SLANG_STAGE_FRAGMENT, SLANG_STAGE_VERTEX, SessionDesc, SlangInt, TargetDesc,
 };
 
@@ -136,11 +136,7 @@ fn run() -> Result<(), Box<dyn Error>> {
         .find_and_check_entry_point("compute_main", SLANG_STAGE_COMPUTE)?
         .value;
     let entry_points = [&vertex, &fragment, &compute];
-    let components: Vec<&dyn Component> = entry_points
-        .iter()
-        .map(|entry_point| *entry_point as &dyn Component)
-        .collect();
-    let composite = session.create_composite_component_type(&components)?.value;
+    let composite = session.create_composite_component_type(entry_points)?.value;
     let linked = composite.link()?.value;
     assert!(include_requests.load(Ordering::Relaxed) > 0);
     for (target_index, (name, _, _)) in targets.iter().enumerate() {
